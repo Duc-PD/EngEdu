@@ -1,0 +1,71 @@
+abandon|verb|əˈbændən|từ bỏ, bỏ lại|We had to abandon our original plan.
+allegedly|adverb|əˈledʒɪdli|theo lời cáo buộc|The company allegedly broke the agreement.
+aluminium|noun|ˌæljəˈmɪniəm|nhôm|This bicycle has an aluminium frame.
+any more|adverb|ˌeni ˈmɔː|nữa|We don't live there any more.
+app|noun|æp|ứng dụng|I use an app to track my walks.
+arms|noun|ɑːmz|vũ khí|The agreement limits the sale of arms.
+because of|preposition|bɪˈkɒz əv|vì, do|The match was cancelled because of the rain.
+best|adjective|best|tốt nhất|This is the best route home.
+best|adverb|best|một cách tốt nhất|I learn best in the morning.
+best|noun|best|điều tốt nhất|She always does her best.
+born|verb|bɔːn|được sinh ra|I was born in June.
+bound|adjective|baʊnd|chắc chắn sẽ|You are bound to meet new people.
+comeback|noun|ˈkʌmbæk|sự trở lại|The singer made a comeback last year.
+cryptocurrency|noun|ˈkrɪptəʊkʌrənsi|tiền mã hóa|The article explains how cryptocurrency works.
+film-maker|noun|ˈfɪlm meɪkə|nhà làm phim|The film-maker spent months on the island.
+fly|noun|flaɪ|con ruồi|A fly landed on the window.
+fly|verb|flaɪ|bay|These birds fly south in winter.
+fundraising|noun|ˈfʌndreɪzɪŋ|việc gây quỹ|Fundraising helped the centre buy new books.
+fur|noun|fɜː|bộ lông thú|The rabbit has soft grey fur.
+girlfriend|noun|ˈɡɜːlfrend|bạn gái|His girlfriend works at the library.
+grandparent|noun|ˈɡrænpeərənt|ông hoặc bà|Each grandparent told a different story.
+hers|pronoun|hɜːz|của cô ấy|The blue notebook is hers.
+high-profile|adjective|ˌhaɪ ˈprəʊfaɪl|thu hút nhiều sự chú ý|She led a high-profile campaign.
+his|determiner|hɪz|của anh ấy|His desk is by the door.
+his|pronoun|hɪz|của anh ấy|That scarf is his.
+instead of|preposition|ɪnˈsted əv|thay vì|We walked instead of taking a taxi.
+large-scale|adjective|ˌlɑːdʒ ˈskeɪl|quy mô lớn|The project needs large-scale investment.
+located|adjective|ləʊˈkeɪtɪd|nằm ở|The office is located near the station.
+marketplace|noun|ˈmɑːkɪtpleɪs|chợ, thị trường|The marketplace opens at dawn.
+my|determiner|maɪ|của tôi|My sister plays the piano.
+non-profit|adjective|ˌnɒn ˈprɒfɪt|phi lợi nhuận|A non-profit group runs the centre.
+no one|pronoun|ˈnəʊ wʌn|không ai|No one missed the bus.
+off|adverb|ɒf|tắt, rời đi|Please switch the light off.
+off|preposition|ɒf|ra khỏi|The keys fell off the shelf.
+ok|adjective|ˌəʊˈkeɪ|ổn|Are you OK after the journey?
+ok|adverb|ˌəʊˈkeɪ|ổn thỏa|The interview went OK.
+ok|exclamation|ˌəʊˈkeɪ|được thôi|OK, let's meet at six.
+opera|noun|ˈɒprə|nhạc kịch opera|They saw an Italian opera.
+ours|pronoun|aʊəz|của chúng tôi|The red tent is ours.
+ourselves|pronoun|aʊəˈselvz|bản thân chúng tôi|We built the table ourselves.
+per cent|adjective|pə ˈsent|tính theo phần trăm|They offered a ten per cent discount.
+per cent|adverb|pə ˈsent|phần trăm|Prices rose five per cent.
+per cent|noun|pə ˈsent|phần trăm|Thirty per cent of the seats were empty.
+regulatory|adjective|ˈreɡjələtəri|thuộc việc quản lý, điều tiết|The plan needs regulatory approval.
+rose|noun|rəʊz|hoa hồng|A single rose stood in the vase.
+shy|adjective|ʃaɪ|nhút nhát|He felt shy on his first day.
+single|adjective|ˈsɪŋɡl|duy nhất, đơn lẻ|A single lamp lit the room.
+single|noun|ˈsɪŋɡl|đĩa đơn|Her first single was a hit.
+spending|noun|ˈspendɪŋ|việc chi tiêu|Public spending on parks has increased.
+strongly|adverb|ˈstrɒŋli|mạnh mẽ|I strongly support the proposal.
+teenage|adjective|ˈtiːneɪdʒ|thuộc tuổi thiếu niên|She has two teenage children.
+temporarily|adverb|ˈtemprərəli|tạm thời|The bridge is temporarily closed.
+texture|noun|ˈtekstʃə|kết cấu, bề mặt|The fabric has a rough texture.
+theirs|pronoun|ðeəz|của họ|Those bicycles are theirs.
+towards|preposition|təˈwɔːdz|về phía|She walked towards the lake.
+trafficking|noun|ˈtræfɪkɪŋ|việc buôn bán trái phép|The report examines wildlife trafficking.
+turnout|noun|ˈtɜːnaʊt|số người tham dự|The concert had a large turnout.
+used to|adjective|ˈjuːst tə|quen với|I am used to early mornings.
+used to|modal verb|ˈjuːst tə|đã từng|We used to live by the sea.
+which|determiner|wɪtʃ|nào|Which train goes to Oxford?
+which|pronoun|wɪtʃ|cái nào|Which do you prefer?
+white|adjective|waɪt|màu trắng|She wore a white shirt.
+white|noun|waɪt|màu trắng|The walls were painted white.
+whose|determiner|huːz|của ai|Whose jacket is on the chair?
+whose|pronoun|huːz|của ai|Whose are these gloves?
+why|adverb|waɪ|tại sao|Why did you choose this route?
+wi-fi™|noun|ˈwaɪ faɪ|mạng không dây|The hotel offers free Wi-Fi.
+worldwide|adjective|ˌwɜːldˈwaɪd|trên toàn thế giới|The band attracted a worldwide audience.
+worldwide|adverb|ˌwɜːldˈwaɪd|khắp thế giới|The film was shown worldwide.
+written|adjective|ˈrɪtn|bằng văn bản|Please send written confirmation.
+yourself|pronoun|jɔːˈself|bản thân bạn|Did you make this yourself?

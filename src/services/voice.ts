@@ -1,0 +1,216 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  RecordingPresets,
+  createAudioPlayer,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+} from 'expo-audio';
+import * as Speech from 'expo-speech';
+import { Platform } from 'react-native';
+import { loadNarration } from './narration';
+
+let playback = 0;
+let endSpeech: (() => void) | undefined;
+export async function stopSpeech() {
+  playback++;
+  endSpeech?.();
+  endSpeech = undefined;
+  if (Platform.OS !== 'web' || globalThis.speechSynthesis) await Speech.stop();
+}
+
+export async function say(
+  text: string,
+  rate = 1,
+  onEnd?: () => void,
+  language = 'en-US',
+  echoStarted?: () => void,
+) {
+  const stopping = stopSpeech(),
+    id = playback;
+  await stopping;
+  if (playback !== id) return;
+  const controller = new AbortController();
+  let releaseAudio: (() => void) | undefined,
+    player: ReturnType<typeof createAudioPlayer> | undefined;
+  let subscription: { remove: () => void } | undefined;
+  const clearPlayer = () => {
+    subscription?.remove();
+    subscription = undefined;
+    player?.remove();
+    player = undefined;
+    releaseAudio?.();
+    releaseAudio = undefined;
+  };
+  // Keep short replies in one utterance so contractions and sentence boundaries retain their prosody.
+  const chunks: string[] = [];
+  let paragraph = '';
+  for (const word of text.trim().split(/\s+/)) {
+    if (paragraph.length + word.length > Math.min(800, Speech.maxSpeechInputLength - 1)) {
+      chunks.push(paragraph);
+      paragraph = '';
+    }
+    paragraph += (paragraph ? ' ' : '') + word;
+  }
+  if (paragraph) chunks.push(paragraph);
+  let index = 0;
+  let finished = false;
+  const finish = () => {
+    if (!finished) {
+      finished = true;
+      controller.abort();
+      clearPlayer();
+      if (endSpeech === finish) endSpeech = undefined;
+      onEnd?.();
+    }
+  };
+  endSpeech = finish;
+  let voice: string | undefined;
+  const next = () => {
+    if (playback !== id || index >= chunks.length) {
+      finish();
+      return;
+    }
+    Speech.speak(chunks[index++], {
+      language,
+      rate,
+      voice,
+      onStart: echoStarted,
+      onDone: next,
+      onError: finish,
+      onStopped: finish,
+    });
+  };
+  const deviceVoice = async () => {
+    const voices = await Promise.race([
+      Speech.getAvailableVoicesAsync().catch(() => []),
+      new Promise<Speech.Voice[]>((resolve) => setTimeout(() => resolve([]), 450)),
+    ]);
+    const score = (v: Speech.Voice) =>
+      Number(v.language.replace('_', '-').toLowerCase() === language.toLowerCase()) * 10 +
+      Number(
+        v.quality === Speech.VoiceQuality.Enhanced ||
+          /natural|neural|premium|enhanced/i.test(v.name),
+      ) *
+        7;
+    voice = voices
+      .filter((v) => /^en\b/i.test(v.language.replace('_', '-')))
+      .sort((a, b) => score(b) - score(a))[0]?.identifier;
+    if (playback === id && !finished) next();
+  };
+  if (echoStarted) {
+    try {
+      const audio = await loadNarration(text, language, false, controller.signal);
+      if (finished || playback !== id) {
+        audio.release();
+        return;
+      }
+      releaseAudio = audio.release;
+      await setAudioModeAsync({ playsInSilentMode: true });
+      if (finished) return;
+      player = createAudioPlayer(audio.source, { updateInterval: 100 });
+      player.shouldCorrectPitch = true;
+      player.setPlaybackRate(rate);
+      subscription = player.addListener('playbackStatusUpdate', (status) => {
+        if (finished) return;
+        if (status.error) {
+          clearPlayer();
+          void deviceVoice();
+          return;
+        }
+        if (status.didJustFinish) finish();
+        else if (status.playing) echoStarted();
+      });
+      player.play();
+      return;
+    } catch {
+      clearPlayer();
+      if (finished) return;
+    }
+  }
+  await deviceVoice();
+}
+
+export function useRecorder() {
+  const finished = useRef<string | null>(null);
+  const onFileReady = useRef<((uri: string | null) => void) | null>(null);
+  const device = useAudioRecorder(RecordingPresets.HIGH_QUALITY, (status) => {
+    if (status.isFinished || status.hasError) {
+      finished.current = status.url;
+      onFileReady.current?.(status.url);
+    }
+  });
+  const recording = useRef(false);
+  const mounted = useRef(true);
+  const [active, setActive] = useState(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (recording.current) {
+        recording.current = false;
+        void device
+          .stop()
+          .catch(() => {})
+          .finally(() => setAudioModeAsync({ allowsRecording: false }));
+      }
+    };
+  }, [device]);
+  async function start(deadline?: number) {
+    await stopSpeech();
+    const permission = await requestRecordingPermissionsAsync();
+    if (!permission.granted)
+      throw new Error('Hãy cho phép truy cập micro trong cài đặt để bắt đầu ghi âm.');
+    if (!mounted.current) return;
+    await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+    try {
+      finished.current = null;
+      await device.prepareToRecordAsync();
+      if (!mounted.current) {
+        await device.stop();
+        await setAudioModeAsync({ allowsRecording: false });
+        return;
+      }
+      if (deadline && deadline <= Date.now()) {
+        await device.stop();
+        throw Error('Đã hết thời gian của phần này.');
+      }
+      device.record(deadline ? { forDuration: (deadline - Date.now()) / 1000 } : undefined);
+      recording.current = true;
+      setActive(true);
+    } catch (error) {
+      await setAudioModeAsync({ allowsRecording: false });
+      throw error;
+    }
+  }
+  async function stop() {
+    if (!recording.current) return null;
+    recording.current = false;
+    try {
+      if (device.getStatus().isRecording) {
+        await device.stop();
+        return device.uri;
+      }
+      if (Platform.OS !== 'web' || finished.current) return finished.current ?? device.uri;
+      // MediaRecorder can hit its time limit before the final dataavailable event.
+      return await new Promise<string | null>((resolve) => {
+        const timer = setTimeout(() => {
+          onFileReady.current = null;
+          resolve(null);
+        }, 4000);
+        onFileReady.current = (uri) => {
+          clearTimeout(timer);
+          onFileReady.current = null;
+          resolve(uri);
+        };
+      });
+    } finally {
+      if (mounted.current) setActive(false);
+      await setAudioModeAsync({ allowsRecording: false });
+    }
+  }
+  return { start, stop, active, recording };
+}
+export function releaseUri(uri: string) {
+  if (Platform.OS === 'web' && uri.startsWith('blob:')) URL.revokeObjectURL(uri);
+}

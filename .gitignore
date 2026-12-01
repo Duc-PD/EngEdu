@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+dist/
+.env
+.env.local
+.engedu-key.dpapi
+*.tsbuildinfo
+*.log
+test-results/
+playwright-report/

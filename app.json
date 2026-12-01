@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "EngEdu",
+    "slug": "engedu",
+    "version": "1.0.0",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "app.engedu.studio" },
+    "android": { "package": "app.engedu.studio" },
+    "web": { "bundler": "metro" },
+    "plugins": [["expo-audio", { "microphonePermission": "EngEdu dùng micro để chuyển phần luyện nói của bạn thành văn bản." }]]
+  }
+}

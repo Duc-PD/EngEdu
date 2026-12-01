@@ -1,0 +1,421 @@
+import { askGPTJSON } from '../services/openai';
+import {
+  lessons,
+  photos,
+  type Block,
+  type Exam,
+  type Lesson,
+  type Question,
+  type Skill,
+} from '../data/practice';
+
+type Spec = {
+  lesson: Lesson;
+  count: number;
+  photo?: number;
+  guide?: string;
+  part?: string;
+  optionCount?: number;
+};
+export const modes: Record<Exam, string[]> = {
+  IELTS: ['Listening', 'Speaking', 'Reading', 'Writing'],
+  TOEIC: ['Mini-Test L&R', 'Full-Format L&R', 'Speaking', 'Writing'],
+};
+export function duration(exam: Exam, mode: string) {
+  if (exam === 'IELTS')
+    return ({ Listening: 30, Speaking: 12, Reading: 60, Writing: 60 } as Record<string, number>)[
+      mode
+    ];
+  return (
+    { 'Mini-Test L&R': 45, 'Full-Format L&R': 120, Speaking: 20, Writing: 60 } as Record<
+      string,
+      number
+    >
+  )[mode];
+}
+export function makePlan(exam: Exam, mode: string) {
+  const bank = lessons[exam],
+    plan: Spec[] = [];
+  const add = (part: string, count: number, extra: Partial<Spec> = {}) => {
+    const lesson = bank.find((l) => l.part === part);
+    if (!lesson) throw Error('Unknown part ' + part);
+    plan.push({ lesson, count, ...extra });
+  };
+  if (exam === 'IELTS') {
+    if (mode === 'Listening')
+      for (let i = 1; i <= 4; i++)
+        add('Section ' + i, 10, {
+          guide:
+            'Develop a complete section of roughly 500–650 spoken words with ten questions in listening order.',
+        });
+    if (mode === 'Reading')
+      for (const [i, p] of [
+        'True / False / Not Given',
+        'Matching Headings',
+        'Multiple Choice',
+      ].entries())
+        add(p, [13, 13, 14][i], {
+          guide:
+            'Write one complete academic passage of 700–900 words in labelled paragraphs A–G. Use 2–3 consecutive task groups including ' +
+            p +
+            ' and other IELTS reading question types, with evidence for each answer.',
+        });
+    if (mode === 'Writing') {
+      add('Task 1', 1);
+      add('Task 2', 1);
+    }
+    if (mode === 'Speaking') {
+      add('Part 1', 4);
+      add('Part 2', 1);
+      add('Part 3', 4);
+    }
+  } else if (mode.endsWith('L&R')) {
+    const full = mode.startsWith('Full');
+    for (let i = 0; i < (full ? 6 : 2); i++) add('Part 1', 1, { photo: i });
+    for (const n of full ? [5, 5, 5, 5, 5] : [5])
+      add('Part 2', n, {
+        optionCount: 3,
+        guide:
+          'Produce numbered independent questions, each with exactly three spoken replies A/B/C in the transcript, and letter-only choices for each number.',
+      });
+    for (let i = 0; i < (full ? 13 : 2); i++) add('Part 3', 3);
+    for (let i = 0; i < (full ? 10 : 2); i++) add('Part 4', 3);
+    for (const n of full ? [10, 10, 10] : [6]) add('Part 5', n);
+    for (let i = 0; i < (full ? 4 : 1); i++) add('Part 6', 4);
+    const counts = full ? [2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 5, 5, 5, 5, 5] : [3, 3, 4];
+    counts.forEach((n, i) =>
+      add('Part 7', n, {
+        guide:
+          full && i >= 10
+            ? 'Use exactly ' +
+              (i < 12 ? 'two' : 'three') +
+              ' linked documents with distinct titles. Require cross-referencing in at least one question.'
+            : !full && i === counts.length - 1
+              ? 'Use two related business documents and ask at least one cross-reference question.'
+              : 'Use one complete workplace document and ask about its purpose, a detail or a reasonable inference.',
+      }),
+    );
+  } else if (mode === 'Writing') {
+    for (let i = 0; i < 5; i++) add('Viết câu', 1, { photo: i });
+    add('Email phản hồi', 1);
+    add('Email phản hồi', 1);
+    add('Email phản hồi', 1, {
+      part: 'Opinion essay',
+      guide:
+        'TOEIC Writing question 8. Provide an opinion essay prompt. Request reasons, examples and about 300 words.',
+    });
+  } else {
+    add('Read aloud', 1);
+    add('Read aloud', 1);
+    for (let i = 0; i < 2; i++)
+      add('Respond to questions', 1, {
+        part: 'Describe a picture',
+        photo: i,
+        guide: 'Ask the learner to describe the photograph in detail.',
+      });
+    add('Respond to questions', 3);
+    add('Respond to questions', 3, {
+      part: 'Use supplied information',
+      guide:
+        'Provide a complete conference timetable, then ask three spoken questions about its details.',
+    });
+    add('Express an opinion', 1);
+  }
+  return plan;
+}
+export async function generate(exam: Exam, spec: Spec, context = '') {
+  const { lesson, count } = spec;
+  const photo = spec.photo ?? lesson.sample.photo;
+  const skill = lesson.skill;
+  const instruction =
+    (spec.part ? spec.guide : lesson.guide + ' ' + (spec.guide ?? '')) ?? lesson.guide;
+  const type = skill === 'Speaking' ? 'spoken' : skill === 'Writing' ? 'essay' : 'choice or gap';
+  const choiceCount =
+    exam === 'TOEIC' && (skill === 'Listening' || skill === 'Reading')
+      ? (spec.optionCount ?? (lesson.part === 'Part 2' ? 3 : 4))
+      : undefined;
+  let format = '';
+  if (skill === 'Listening') {
+    format =
+      'Order answers chronologically. Write natural spoken English with contractions, realistic rephrasing and occasional self-correction. Keep stage directions, answer keys and question explanations out of the recording. ';
+    if (lesson.part === 'Part 2')
+      format +=
+        'For each stimulus give a natural question or statement from one speaker, then three replies from the other, labelled A., B., C. Show only the letters A, B, C in options. ';
+    if (lesson.part === 'Part 1')
+      format +=
+        'Put the four descriptions in material, labelled A. through D. Return only the letters A, B, C, D in options. ';
+    if (['Section 1', 'Section 3', 'Part 2', 'Part 3'].includes(lesson.part))
+      format +=
+        'Put each turn on a new line as Name: dialogue, using consistent short English names for two or at most three speakers. ';
+    else
+      format +=
+        'Use one narrator. Preserve the pauses between announcements or lettered statements with separate lines. ';
+    if (exam === 'IELTS' && count >= 10)
+      format +=
+        'Build a complete 500–650 word section. Group consecutive questions by task with the same instruction (including the exact word limit for completion). ';
+  } else if (skill === 'Reading') {
+    format =
+      exam === 'IELTS'
+        ? 'Use an original Academic Reading passage with a title and clearly separated, lettered paragraphs. For a short practice set supply 250–400 words. For a full passage follow the longer length specified above. Every question must be solvable from the passage. Group consecutive tasks and use authentic directions, including word limits. '
+        : lesson.part === 'Part 5'
+          ? 'Put exactly one ___ in each independent sentence in prompt. Put the common directions in material. '
+          : lesson.part === 'Part 6'
+            ? 'Provide one complete email, memo, notice or article containing the numbered markers [1], [2], [3], [4] in order. Refer to the corresponding marker in every prompt, and include one whole-sentence insertion with four full-sentence choices. '
+            : 'Preserve the document layout with line breaks, senders, subject lines, headings or dates as appropriate. Use plausible paraphrases for distractors. ';
+  }
+  const obj = await askGPTJSON<Block>(
+    'Create an original ' +
+      exam +
+      ' ' +
+      skill +
+      ' exercise in English. ' +
+      instruction +
+      ' ' +
+      format +
+      (choiceCount
+        ? ' Every item must be multiple choice with exactly ' + choiceCount + ' alternatives.'
+        : '') +
+      ' JSON {title:string,material:string,questions:[{kind,prompt:string,instruction?:string,group?:string,options:string[],answer:string,explanation:string}]}. Exactly ' +
+      count +
+      ' questions. Give each gap prompt a single inline ___ at the missing word. Put directions and word limits in instruction and repeat the same instruction verbatim for all questions in that task group. Use group only for a short notes subsection heading. For paragraph matching, put the labels in each question’s options and letter the paragraphs in material. Kind must be ' +
+      (choiceCount ? 'choice' : type) +
+      '. For listening material is the complete English transcript, clearly numbered if multiple stimuli. For reading material contains the whole passage. For speaking and writing supply all source data. For choices use actual option text as answer. Gaps use | between acceptable spellings. For spoken/essay return empty options, answer and explanation. For all objective items explain the evidence and distractors in Vietnamese. No answers in the prompts. Never reproduce a published test.',
+    JSON.stringify({
+      part: spec.part ?? lesson.part,
+      photograph: photo == null ? undefined : photos[photo].description,
+      context,
+    }),
+  );
+  if (
+    typeof obj.title !== 'string' ||
+    typeof obj.material !== 'string' ||
+    !obj.title.trim() ||
+    !obj.material.trim() ||
+    !Array.isArray(obj.questions) ||
+    obj.questions.length !== count ||
+    !obj.questions.every(
+      (q) =>
+        validQuestion(q, skill) &&
+        (!choiceCount || (q.kind === 'choice' && q.options.length === choiceCount)) &&
+        (exam !== 'TOEIC' ||
+          !['Part 1', 'Part 2'].includes(lesson.part) ||
+          q.options.every((o, i) => o === String.fromCharCode(65 + i))) &&
+        (exam !== 'TOEIC' || lesson.part !== 'Part 5' || /_{3,}/.test(q.prompt)),
+    )
+  )
+    throw Error('Bộ đề AI chưa đủ câu hoặc đáp án. Vui lòng thử lại.');
+  return { ...obj, part: spec.part ?? lesson.part, photo };
+}
+function validQuestion(q: Question, skill: Skill) {
+  if (
+    !q ||
+    typeof q.prompt !== 'string' ||
+    !q.prompt.trim() ||
+    !Array.isArray(q.options) ||
+    !q.options.every((v) => typeof v === 'string') ||
+    typeof q.answer !== 'string' ||
+    typeof q.explanation !== 'string' ||
+    (q.group != null && typeof q.group !== 'string') ||
+    (q.instruction != null && typeof q.instruction !== 'string')
+  )
+    return false;
+  if (skill === 'Writing') return q.kind === 'essay';
+  if (skill === 'Speaking') return q.kind === 'spoken';
+  if (q.kind === 'gap') return !!q.answer.trim() && /_{3,}/.test(q.prompt);
+  return (
+    q.kind === 'choice' &&
+    q.options.length >= 2 &&
+    new Set(q.options).size === q.options.length &&
+    q.options.includes(q.answer)
+  );
+}
+export type Attempt = {
+  id: string;
+  exam: Exam;
+  mode: string;
+  start: number;
+  end: number;
+  blocks: Block[];
+  answers: Record<string, string>;
+  locked: boolean;
+};
+export function phase(a: Attempt, now: number) {
+  if (a.exam === 'IELTS' && a.mode === 'Speaking') {
+    const elapsed = (now - a.start) / 1000;
+    if (elapsed < 240)
+      return { label: 'Part 1', indices: [0], edge: a.start + 240000, prep: false };
+    if (elapsed < 300)
+      return { label: 'Part 2 · Chuẩn bị', indices: [1], edge: a.start + 300000, prep: true };
+    if (elapsed < 420)
+      return { label: 'Part 2 · Trình bày', indices: [1], edge: a.start + 420000, prep: false };
+    return { label: 'Part 3', indices: [2], edge: a.end, prep: false };
+  }
+  const all = a.blocks.map((_, i) => i);
+  if (a.exam === 'TOEIC' && a.mode.endsWith('L&R')) {
+    const split = a.start + (a.mode.startsWith('Full') ? 45 : 17) * 60000;
+    const listening = now < split;
+    return {
+      label: listening ? 'Listening' : 'Reading',
+      indices: all.filter((i) => /^Part [1-4]$/.test(a.blocks[i].part) === listening),
+      edge: listening ? split : a.end,
+      prep: false,
+    };
+  }
+  return { label: a.mode, indices: all, edge: a.end, prep: false };
+}
+export const normalize = (v: string) =>
+  v
+    .trim()
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[.!?]+$/g, '')
+    .replace(/\s+/g, ' ');
+export const correct = (value: string, answer: string) =>
+  answer.split('|').some((a) => normalize(a) === normalize(value));
+export type Criterion = { name: string; score: string; feedback: string };
+export type Grade = {
+  corrections?: { original: string; revised: string; reason: string }[];
+  score: number;
+  max: number;
+  summary: string;
+  criteria: Criterion[];
+  errors: string[];
+  plan: string[];
+  model: string;
+};
+export function objective(a: Attempt) {
+  const groups: Record<string, { right: number; total: number }> = {},
+    errors: string[] = [];
+  a.blocks.forEach((b, i) =>
+    b.questions.forEach((q, j) => {
+      if (q.kind !== 'choice' && q.kind !== 'gap') return;
+      const part = (groups[b.part] ??= { right: 0, total: 0 });
+      part.total++;
+      const answer = a.answers[i + '.' + j] ?? '';
+      if (answer.trim() && correct(answer, q.answer)) part.right++;
+      else
+        errors.push(
+          b.part +
+            ' · ' +
+            q.prompt +
+            ' — Bạn: ' +
+            (answer || 'Bỏ trống') +
+            '. Đáp án: ' +
+            q.answer +
+            '. ' +
+            q.explanation,
+        );
+    }),
+  );
+  const stats = Object.values(groups);
+  if (!stats.length) return null;
+  const total = stats.reduce((s, x) => s + x.total, 0),
+    right = stats.reduce((s, x) => s + x.right, 0);
+  let score: number;
+  if (a.exam === 'TOEIC') {
+    const section = (listening: boolean) => {
+      let n = 0,
+        r = 0;
+      for (const [name, g] of Object.entries(groups))
+        if (/^Part [1-4]$/.test(name) === listening) {
+          n += g.total;
+          r += g.right;
+        }
+      return 5 + 5 * Math.round((98 * r) / Math.max(n, 1));
+    };
+    score = section(true) + section(false);
+  } else {
+    const boundaries =
+      a.mode === 'Listening'
+        ? [0, 1, 2, 3, 4, 6, 8, 10, 13, 16, 18, 23, 26, 30, 32, 35, 37, 39]
+        : [0, 1, 2, 3, 4, 6, 8, 10, 13, 15, 19, 23, 26, 30, 33, 35, 37, 39];
+    const raw = (40 * right) / total;
+    score = right === 0 ? 0 : Math.max(1, boundaries.filter((n) => n <= raw).length / 2);
+  }
+  return { groups, errors, score, total, right };
+}
+export async function grade(a: Attempt): Promise<Grade> {
+  const local = objective(a);
+  const max = a.exam === 'IELTS' ? 9 : a.mode.endsWith('L&R') ? 990 : 200;
+  if (!Object.values(a.answers).some((x) => x.trim()))
+    return {
+      score: local?.score ?? 0,
+      max,
+      summary: 'Bài nộp chưa có câu trả lời.',
+      criteria: [],
+      errors: local?.errors ?? [],
+      plan: ['Làm một bài luyện từng phần rồi thi lại.'],
+      model: '',
+    };
+  const rubric =
+    a.exam === 'IELTS'
+      ? a.mode === 'Speaking'
+        ? 'Fluency/coherence, lexical resource, grammatical range/accuracy, pronunciation. Only a transcript is available: label pronunciation unassessed and do not infer it or temporal fluency. Estimate provisional score from observable evidence.'
+        : a.mode === 'Writing'
+          ? 'Score each task on task achievement/response, coherence/cohesion, lexical resource, grammatical range/accuracy. Weight Task 2 twice Task 1 in the overall score. Include the four criteria per task.'
+          : 'Use the supplied raw section results and evidence, not speaking/writing descriptors.'
+      : 'Use TOEIC-style criteria relevant to each question type, detailed feedback by Part, and 0–200 for each productive skill. Never assess acoustic pronunciation from text.';
+  const r = await askGPTJSON<Grade>(
+    'Act as a practice ' +
+      a.exam +
+      ' examiner. ' +
+      rubric +
+      ' Return Vietnamese feedback as JSON {score:number, summary:string, criteria:[{name:string,score:string,feedback:string}],corrections:[{original:string,revised:string,reason:string}],errors:string[],plan:string[],model:string}. For Speaking and Writing quote exact English excerpts from the learner response in original, give a corrected English version in revised, and explain the grammatical, lexical or expressive change in Vietnamese in reason. Include only genuine issues. Use [] if the response has no errors. Explain strengths and priorities in summary. Provide an English model response. For a single practice task assess only the supplied work. IELTS speaking model targets Band 7.5+. Give unanswered items zero. Maximum ' +
+      max +
+      '.',
+    JSON.stringify(
+      local
+        ? {
+            mode: a.mode,
+            raw: local.groups,
+            score: local.score,
+            examples: local.errors.slice(0, 16),
+          }
+        : {
+            mode: a.mode,
+            work: a.blocks.map((b, i) => ({
+              part: b.part,
+              source: b.material,
+              prompts: b.questions.map((q, j) => ({
+                question: q.prompt,
+                response: a.answers[i + '.' + j] ?? '',
+              })),
+            })),
+          },
+    ),
+  );
+  if (
+    (!local &&
+      (!Array.isArray(r.corrections) ||
+        !r.corrections.every(
+          (x) =>
+            x && [x.original, x.revised, x.reason].every((t) => typeof t === 'string' && t.trim()),
+        ))) ||
+    !Number.isFinite(r.score) ||
+    typeof r.summary !== 'string' ||
+    typeof r.model !== 'string' ||
+    !Array.isArray(r.criteria) ||
+    !r.criteria.every(
+      (x) =>
+        x &&
+        typeof x.name === 'string' &&
+        typeof x.score === 'string' &&
+        typeof x.feedback === 'string',
+    ) ||
+    ![r.errors, r.plan].every((x) => Array.isArray(x) && x.every((y) => typeof y === 'string'))
+  )
+    throw Error('Nhận xét AI chưa đầy đủ. Hãy chấm lại bài đã lưu.');
+  const bounded = Math.max(0, Math.min(max, r.score));
+  return {
+    ...r,
+    max,
+    score:
+      local?.score ?? (max === 9 ? Math.round(bounded * 2) / 2 : Math.round(bounded / 10) * 10),
+    errors: local?.errors ?? r.errors,
+    corrections: local
+      ? []
+      : r.corrections?.filter((x) =>
+          Object.values(a.answers).some((v) => normalize(v).includes(normalize(x.original))),
+        ),
+  };
+}
