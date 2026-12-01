@@ -1,20 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Check, Sparkles } from 'lucide-react-native';
-import { Btn, Busy, c, Notice, s, Segments, T } from '../ui';
+import { Btn, Busy, c, Field, Notice, s, Segments, T } from '../ui';
 import { lessons, type Block, type Exam, type Skill } from '../data/practice';
 import { errorText, transcribeAudio } from '../services/openai';
 import { releaseUri, stopSpeech, useRecorder } from '../services/voice';
 import { generate, grade, type Grade } from './engine';
 import { Exercise, Result } from './Exercise';
-import Published from './Published';
+import Published, { PublicationDocument } from './Published';
+import { publishedTasks } from '../data/publishedProductive';
+import { usePublishedDraft } from './usePublishedDraft';
 
 export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) {
   const options = lessons[exam].filter((l) => l.skill === skill);
   const [part, setPart] = useState(options[0].part),
-    [block, setBlock] = useState<Block>(options[0].sample);
+    [practiceBlock, setBlock] = useState<Block>(options[0].sample);
   const [source, setSource] = useState<'Bài luyện' | 'Đề đã công bố'>('Bài luyện');
-  const [answers, setAnswers] = useState<Record<string, string>>({}),
+  const [practiceAnswers, setPracticeAnswers] = useState<Record<string, string>>({}),
     [review, setReview] = useState(false),
     [g, setGrade] = useState<Grade | null>(null);
   const [busy, setBusy] = useState(''),
@@ -24,6 +26,17 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
   const recorder = useRecorder(),
     live = useRef(true),
     lock = useRef(false);
+  const catalogue = skill === 'Speaking' || skill === 'Writing' ? publishedTasks[exam][skill] : [];
+  const [publishedIndex, setPublishedIndex] = useState(0);
+  const publication = source === 'Đề đã công bố' ? catalogue[publishedIndex] : undefined;
+  const saved = usePublishedDraft(publication?.id);
+  const block = publication?.block ?? practiceBlock;
+  const answers = publication ? saved.draft.answers : practiceAnswers;
+  const canAssess = !publication?.needsContext || !!saved.draft.context.trim();
+  function setAnswers(next: Record<string, string>) {
+    if (publication) saved.update({ answers: next });
+    else setPracticeAnswers(next);
+  }
   useEffect(() => {
     live.current = true;
     return () => {
@@ -31,15 +44,18 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
       void stopSpeech();
     };
   }, []);
-  function reset(next: Block) {
+  function clearFeedback() {
     void stopSpeech();
-    setBlock(next);
-    setAnswers({});
     setReview(false);
     setGrade(null);
     setError('');
     if (clip) releaseUri(clip.uri);
     setClip(null);
+  }
+  function reset(next: Block) {
+    clearFeedback();
+    setBlock(next);
+    setPracticeAnswers({});
   }
   async function run(label: string, work: () => Promise<void>) {
     if (lock.current) return;
@@ -64,7 +80,7 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
       setAnswers(complete);
       setClip(null);
       setGrade(null);
-      if (block.questions.every((_, i) => complete['0.' + i]?.trim())) {
+      if (canAssess && block.questions.every((_, i) => complete['0.' + i]?.trim())) {
         setBusy('Đang chấm phần nói…');
         await assess(complete);
       }
@@ -91,7 +107,17 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
       start: 0,
       end: 0,
       locked: true,
-      blocks: [block],
+      blocks: [
+        publication?.needsContext
+          ? {
+              ...block,
+              material:
+                block.material +
+                '\nSelected source question and relevant details:\n' +
+                saved.draft.context.trim(),
+            }
+          : block,
+      ],
       answers: work,
     });
     if (live.current) setGrade(result);
@@ -105,16 +131,16 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
     );
   return (
     <View style={{ gap: 13 }}>
-      {objective && (
-        <Segments
-          items={['Bài luyện', 'Đề đã công bố'] as const}
-          value={source}
-          onChange={(v) => {
-            if (!lock.current) setSource(v);
-          }}
-        />
-      )}
-      {(source === 'Bài luyện' || exam === 'TOEIC') && (
+      <Segments
+        items={['Bài luyện', 'Đề đã công bố'] as const}
+        value={source}
+        onChange={(v) => {
+          if (lock.current || recording || v === source) return;
+          clearFeedback();
+          setSource(v);
+        }}
+      />
+      {(source === 'Bài luyện' || (objective && exam === 'TOEIC')) && (
         <Segments
           items={options.map((l) => l.part)}
           value={part}
@@ -129,36 +155,66 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
         <Published key={exam + skill + part} exam={exam} skill={skill} part={part} />
       ) : (
         <>
-          <View style={[s.wrap, { justifyContent: 'space-between' }]}>
-            <T size={13} color={c.soft}>
-              {exam} · {skill}
-            </T>
-            <Btn
-              small
-              icon={Sparkles}
-              label="Tạo bài mới với AI"
-              disabled={!!busy || !!recording}
-              onPress={() =>
-                void run('Đang soạn bài…', async () => {
-                  const l = options.find((v) => v.part === part)!;
-                  const b = await generate(exam, {
-                    lesson: l,
-                    count:
-                      !objective || part === 'Part 1'
-                        ? 1
-                        : exam === 'IELTS' && skill === 'Listening'
-                          ? 10
-                          : part === 'Part 6'
-                            ? 4
-                            : 3,
-                  });
-                  if (live.current) reset(b);
-                })
-              }
-            />
-          </View>
+          {publication ? (
+            <>
+              <Segments
+                items={catalogue.map((item) => item.label)}
+                value={publication.label}
+                onChange={(label) => {
+                  if (lock.current || recording || label === publication.label) return;
+                  clearFeedback();
+                  setPublishedIndex(catalogue.findIndex((item) => item.label === label));
+                }}
+              />
+              <PublicationDocument key={publication.id} item={publication} />
+              {publication.needsContext && (
+                <View style={{ gap: 5 }}>
+                  <T weight="strong">Câu hỏi bạn chọn trong video</T>
+                  <Field
+                    accessibilityLabel="Câu hỏi trong video"
+                    multiline
+                    editable={saved.ready && !busy && !recording}
+                    placeholder="Tóm tắt câu hỏi và các dữ kiện cần dùng để AI chấm sát đề."
+                    value={saved.draft.context}
+                    onChangeText={(context) => saved.update({ context })}
+                  />
+                </View>
+              )}
+              <Notice message={saved.error} />
+            </>
+          ) : (
+            <View style={[s.wrap, { justifyContent: 'space-between' }]}>
+              <T size={13} color={c.soft}>
+                {exam} · {skill}
+              </T>
+              <Btn
+                small
+                icon={Sparkles}
+                label="Tạo bài mới với AI"
+                disabled={!!busy || !!recording}
+                onPress={() =>
+                  void run('Đang soạn bài…', async () => {
+                    const l = options.find((v) => v.part === part)!;
+                    const b = await generate(exam, {
+                      lesson: l,
+                      count:
+                        !objective || part === 'Part 1'
+                          ? 1
+                          : exam === 'IELTS' && skill === 'Listening'
+                            ? 10
+                            : part === 'Part 6'
+                              ? 4
+                              : 3,
+                    });
+                    if (live.current) reset(b);
+                  })
+                }
+              />
+            </View>
+          )}
           <Exercise
-            key={part + block.title}
+            key={publication?.id ?? part + block.title}
+            hideHeading={!!publication}
             block={block}
             prefix="0"
             sessionId={'practice-' + exam + '-' + part}
@@ -167,7 +223,7 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
             }
             answers={answers}
             change={(id, v) => {
-              setAnswers((a) => ({ ...a, [id]: v }));
+              setAnswers({ ...answers, [id]: v });
               setReview(false);
               setGrade(null);
             }}
@@ -176,7 +232,7 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
             record={record}
             recording={recording}
             busy={!!busy}
-            locked={!!busy}
+            locked={!!busy || (!!publication && !saved.ready)}
           />
           {clip && (
             <Btn
@@ -189,7 +245,9 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
             icon={Check}
             variant="main"
             label={objective ? 'Kiểm tra đáp án' : 'Hoàn thành và xem điểm'}
-            disabled={!!busy || !!recording || !Object.values(answers).some((v) => v.trim())}
+            disabled={
+              !!busy || !!recording || !canAssess || !Object.values(answers).some((v) => v.trim())
+            }
             onPress={() => {
               if (objective) setReview(true);
               else void run('Đang nhận xét bài làm…', () => assess(answers));

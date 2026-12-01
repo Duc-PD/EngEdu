@@ -10,6 +10,7 @@ import Worksheet from './Worksheet';
 type Props = {
   first?: number;
   sessionId?: string;
+  hideHeading?: boolean;
   block: Block;
   answers: Record<string, string>;
   change: (id: string, value: string) => void;
@@ -30,12 +31,16 @@ export function Exercise(props: Props) {
     return <Worksheet {...props} />;
   return (
     <View style={s.card}>
-      <T size={12} color={c.teal} weight="strong">
-        {block.part}
-      </T>
-      <T size={22} weight="strong">
-        {block.title}
-      </T>
+      {!props.hideHeading && (
+        <>
+          <T size={12} color={c.teal} weight="strong">
+            {block.part}
+          </T>
+          <T size={22} weight="strong">
+            {block.title}
+          </T>
+        </>
+      )}
       {block.photo != null && (
         <Image
           accessibilityLabel="Ảnh cho câu hỏi"

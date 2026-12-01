@@ -3,7 +3,7 @@ import { Linking, NativeModules, Platform, TextInput, View } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ExternalLink } from 'lucide-react-native';
 import { Btn, c, Notice, s, Segments, T } from '../ui';
-import { files, publications } from '../data/published';
+import { files, publications, type Publication } from '../data/published';
 import type { Exam } from '../data/practice';
 import ListeningPlayer from './ListeningPlayer';
 
@@ -72,27 +72,32 @@ export default function Published({
 }) {
   const list = publications(exam, skill, part);
   const [index, select] = useState(0);
-  const [error, setError] = useState('');
   const item = list[index] || list[0];
+  if (!item) return null;
+  return (
+    <View style={{ gap: 12 }}>
+      <Segments
+        items={list.map((_, i) => 'Bài ' + (i + 1))}
+        value={'Bài ' + (index + 1)}
+        onChange={(v) => select(Number(v.slice(4)) - 1)}
+      />
+      <PublicationDocument key={item.id} item={item} />
+      <AnswerSheet key={'sheet-' + item.id} id={item.id} />
+    </View>
+  );
+}
+export function PublicationDocument({ item }: { item: Publication }) {
+  const [error, setError] = useState('');
   const open = (url: string) => {
     setError('');
     void Linking.openURL(url).catch(() =>
       setError('Chưa mở được tài liệu. Bạn có thể mở trang của nhà xuất bản bên dưới.'),
     );
   };
-  if (!item) return null;
   const paper = item.paper ? assetUrl(item.paper) : item.pdf;
   const embed = item.video ? 'https://www.youtube-nocookie.com/embed/' + item.video : paper;
   return (
     <View style={{ gap: 12 }}>
-      <Segments
-        items={list.map((_, i) => 'Bài ' + (i + 1))}
-        value={'Bài ' + (index + 1)}
-        onChange={(v) => {
-          select(Number(v.slice(4)) - 1);
-          setError('');
-        }}
-      />
       <View style={{ gap: 4 }}>
         <T size={13} color={c.teal} weight="strong">
           {item.credit}
@@ -105,7 +110,12 @@ export default function Published({
         </T>
       </View>
       {item.audio && (
-        <ListeningPlayer key={'audio-' + item.id} text="" exam={false} sourceUri={assetUrl(item.audio)} />
+        <ListeningPlayer
+          key={'audio-' + item.id}
+          text=""
+          exam={false}
+          sourceUri={assetUrl(item.audio)}
+        />
       )}
       {Platform.OS === 'web' &&
         embed &&
@@ -143,7 +153,6 @@ export default function Published({
         )}
         <Btn small label="Nguồn xuất bản" icon={ExternalLink} onPress={() => open(item.source)} />
       </View>
-      <AnswerSheet key={'sheet-' + item.id} id={item.id} />
       <Notice message={error} />
     </View>
   );
