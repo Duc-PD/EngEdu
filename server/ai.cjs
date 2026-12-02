@@ -86,6 +86,11 @@ async function geminiRequest(route, body, contentType, key, signal) {
     if (route === '/audio/speech') {
       if (typeof data.input !== 'string' || !data.input.trim() || data.input.length > 4200)
         throw fail(400);
+      if (data.voiceProfile === 'echo-en-GB' && !data.cast?.length) {
+        const britishModel = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts';
+        if (/^gemini-3\.8-flash(?:-lite)?-tts$/.test(britishModel))
+          return britishChatSpeech(data.input, britishModel, key, signal);
+      }
       model = process.env.GEMINI_TTS_MODEL || 'gemini-3.1-flash-tts-preview';
       const cast = Array.isArray(data.cast)
         ? data.cast
@@ -108,7 +113,13 @@ async function geminiRequest(route, body, contentType, key, signal) {
                 })),
               },
             }
-          : { voiceConfig: configFor(voices[Math.max(0, cast.indexOf(present[0]))]) };
+          : {
+              voiceConfig: configFor(
+                !cast.length && data.voiceProfile === 'echo-en-GB'
+                  ? 'Sulafat'
+                  : voices[Math.max(0, cast.indexOf(present[0]))],
+              ),
+            };
       const script =
         present.length === 1
           ? data.input
@@ -143,6 +154,80 @@ async function geminiRequest(route, body, contentType, key, signal) {
   }
   const output = await generateGemini(model, system, parts, config, key, signal);
   return formatOutput(route, output);
+}
+async function britishChatSpeech(text, model, key, signal) {
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    method: 'POST',
+    signal,
+    headers: { 'x-goog-api-key': key, 'Content-Type': jsonType },
+    body: JSON.stringify({
+      model,
+      store: false,
+      input: [
+        {
+          type: 'user_input',
+          content: [
+            {
+              type: 'text',
+              text,
+              annotations: [
+                {
+                  type: 'speech_metadata',
+                  style:
+                    'Relaxed, warm one-to-one conversation. Let contractions flow and ask the question with genuine curiosity.',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      response_format: { type: 'audio' },
+      generation_config: { speech_config: [{ voice: 'en-gb-assistant-1' }] },
+    }),
+  });
+  if (!response.ok) throw fail(response.status);
+  const result = await response.json();
+  if (result.status !== 'completed') throw fail(502);
+  const audio = (result.steps ?? [])
+    .filter((s) => s.type === 'model_output')
+    .flatMap((s) => s.content ?? [])
+    .filter((p) => p.type === 'audio');
+  if (!audio.length) throw fail(502);
+  return [
+    'application/octet-stream',
+    Buffer.concat(
+      audio.map((p) => {
+        if (p.mime_type !== 'audio/wav' || !p.data) throw fail(502);
+        return pcmFromWave(Buffer.from(p.data, 'base64'));
+      }),
+    ),
+  ];
+}
+// The playback client takes mono PCM at 24 kHz. A WAV can contain extra chunks before its audio.
+function pcmFromWave(wav) {
+  if (
+    wav.length < 44 ||
+    wav.toString('ascii', 0, 4) !== 'RIFF' ||
+    wav.toString('ascii', 8, 12) !== 'WAVE'
+  )
+    throw fail(502);
+  let validFormat = false;
+  for (let offset = 12; offset + 8 <= wav.length;) {
+    const kind = wav.toString('ascii', offset, offset + 4),
+      size = wav.readUInt32LE(offset + 4),
+      start = offset + 8;
+    if (start + size > wav.length) throw fail(502);
+    if (kind === 'fmt ' && size >= 16)
+      validFormat =
+        wav.readUInt16LE(start) === 1 &&
+        wav.readUInt16LE(start + 2) === 1 &&
+        wav.readUInt32LE(start + 4) === 24000 &&
+        wav.readUInt16LE(start + 14) === 16;
+    if (kind === 'data' && validFormat && size > 0 && size % 2 === 0)
+      return wav.subarray(start, start + size);
+    offset = start + size + (size % 2);
+  }
+  throw fail(502);
 }
 async function generateGemini(model, system, parts, config, key, signal) {
   const generate = () =>
@@ -255,7 +340,7 @@ async function middleware(req, res, next) {
     } else {
       let payload = body;
       if (route === '/audio/speech') {
-        const { cast, ...speech } = JSON.parse(body);
+        const { cast, voiceProfile, ...speech } = JSON.parse(body);
         payload = JSON.stringify(speech);
       }
       const r = await fetch('https://api.openai.com/v1' + route, {

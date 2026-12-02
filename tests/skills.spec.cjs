@@ -38,43 +38,101 @@ test('Reading matrix, mobile navigation and the Section 4 audio worksheet', asyn
   await expect(page.getByText(/Chính xác. Học sinh ghi số liệu/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
-test('Echo plays bundled speech and synthesizes a new reply once for subsequent replays', async ({
+for (const accent of ['Anh–Mỹ', 'Anh–Anh']) {
+  test('Echo plays its local greeting and caches replies in ' + accent, async ({ page }) => {
+    let calls = 0;
+    const reply = 'What a lovely afternoon. What did you enjoy most?';
+    await page.route('**/v1/chat/turn', (r) =>
+      r.fulfill({
+        json: {
+          hearing: 'clear',
+          transcript: r.request().postDataJSON().text,
+          reply_en: reply,
+          translation_vi: 'Bạn thích điều gì nhất?',
+          grammar_tip: null,
+        },
+      }),
+    );
+    await page.route('**/v1/audio/speech', (r) => {
+      const body = r.request().postDataJSON();
+      expect(body.model).toBe('gpt-4o-mini-tts');
+      expect(body.input).toBe(reply);
+      if (accent === 'Anh–Anh') {
+        expect(body.voiceProfile).toBe('echo-en-GB');
+        expect(body.instructions).toContain('contemporary British English');
+      } else {
+        expect(body.voiceProfile).toBeUndefined();
+      }
+      calls++;
+      return r.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(48000) });
+    });
+    await page.goto('/');
+    if (accent === 'Anh–Anh') {
+      await page.getByRole('button', { name: 'Cài đặt âm thanh' }).click();
+      await page.getByRole('tab', { name: accent, exact: true }).click();
+      await page.getByRole('button', { name: 'Xong', exact: true }).click();
+    }
+    await page.getByRole('button', { name: 'Nghe lại', exact: true }).click();
+    await expect(page.getByText('Echo đang nói')).toBeVisible();
+    expect(calls).toBe(0);
+    await page.getByRole('button', { name: 'Nhập bằng bàn phím' }).click();
+    await page.getByPlaceholder('Viết bằng tiếng Anh…').fill('I enjoyed the walk.');
+    await page.getByRole('button', { name: 'Gửi tin nhắn' }).click();
+    await expect(page.getByText(reply)).toBeVisible();
+    await expect.poll(() => calls).toBe(1);
+    await expect(page.getByText('Echo đang nói')).toBeVisible();
+    await page.getByRole('button', { name: 'Nghe lại', exact: true }).last().click();
+    await expect(page.getByText('Echo đang nói')).toBeVisible();
+    expect(calls).toBe(1);
+  });
+}
+test('British chat uses an available natural UK device voice when synthesis is busy', async ({
   page,
 }) => {
-  let calls = 0;
-  const reply = 'What a lovely afternoon. What did you enjoy most?';
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'engedu:voice',
+      JSON.stringify({ autoSpeak: true, rate: 1, language: 'en-GB' }),
+    );
+    const deviceVoices = [
+      ['en-US', 'Natural US'],
+      ['en-GB', 'Standard UK'],
+      ['en-GB', 'Natural UK'],
+    ].map(([lang, name]) => ({ lang, name, voiceURI: name }));
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class {} });
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: {
+        cancel() {},
+        getVoices: () => deviceVoices,
+        speak(utterance) {
+          window.devicePlayback = [utterance.text, utterance.lang, utterance.voice?.name];
+          utterance.onstart?.({});
+        },
+      },
+    });
+  });
+  const reply = 'Did you enjoy the walk?';
   await page.route('**/v1/chat/turn', (r) =>
     r.fulfill({
       json: {
         hearing: 'clear',
-        transcript: r.request().postDataJSON().text,
+        transcript: 'I went outside.',
         reply_en: reply,
-        translation_vi: 'Bạn thích điều gì nhất?',
+        translation_vi: 'Bạn đi dạo có vui không?',
         grammar_tip: null,
       },
     }),
   );
-  await page.route('**/v1/audio/speech', (r) => {
-    const body = r.request().postDataJSON();
-    expect(body.model).toBe('gpt-4o-mini-tts');
-    expect(body.input).toBe(reply);
-    calls++;
-    return r.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(48000) });
-  });
+  await page.route('**/v1/audio/speech', (r) => r.fulfill({ status: 429, json: {} }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Nghe lại', exact: true }).click();
-  await expect(page.getByText('Echo đang nói')).toBeVisible();
-  expect(calls).toBe(0);
   await page.getByRole('button', { name: 'Nhập bằng bàn phím' }).click();
-  await page.getByPlaceholder('Viết bằng tiếng Anh…').fill('I enjoyed the walk.');
+  await page.getByPlaceholder('Viết bằng tiếng Anh…').fill('I went outside.');
   await page.getByRole('button', { name: 'Gửi tin nhắn' }).click();
-  await expect(page.getByText(reply)).toBeVisible();
-  await expect.poll(() => calls).toBe(1);
-  await expect(page.getByText('Echo đang nói')).toBeVisible();
-  await page.getByRole('button', { name: 'Nghe lại', exact: true }).last().click();
-  await expect(page.getByText('Echo đang nói')).toBeVisible();
-  expect(calls).toBe(1);
+  await expect
+    .poll(() => page.evaluate(() => window.devicePlayback))
+    .toEqual([reply, 'en-GB', 'Natural UK']);
 });
+
 for (const [exam, skill, score] of [
   ['IELTS', 'Speaking', 7.5],
   ['TOEIC', 'Writing', 160],

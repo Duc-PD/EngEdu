@@ -20,7 +20,9 @@ Metro phục vụ API ở `/engedu-api/v1` và tài liệu ở `/engedu-material
 | IELTS | Bốn kỹ năng, đề mẫu có sẵn và đề mới do AI soạn. Thi Listening 30 phút, Reading và Writing 60 phút, Speaking 12 phút. |
 | TOEIC | Parts 1–7, luyện nói và viết trong tình huống công sở. Thi L&R rút gọn 45 phút hoặc đủ 200 câu trong 120 phút, Speaking 20 phút, Writing 60 phút. |
 
-Lời chào của Echo có hai bản Anh–Mỹ và Anh–Anh. Tám bài nghe mẫu có âm thanh đóng gói sẵn. Với đề Listening do AI tạo, EngEdu tạo giọng đọc cho từng phần, kiểm tra dữ liệu âm thanh và lưu trên thiết bị. Bài chỉ mở sau khi tất cả các bản đọc đã sẵn sàng. Khi tạo audio bị gián đoạn, nút tiếp tục dùng lại những bản thu đã lưu. [Gemini speech generation](https://ai.google.dev/gemini-api/docs/speech-generation)
+Trong Chat, mở **Cài đặt âm thanh → Giọng tiếng Anh → Anh–Anh** để nghe Echo nói bằng giọng Winchester. Theo cấu hình mặc định, ba lời chào theo chủ đề và các câu trả lời trực tiếp dùng cùng giọng hội thoại. Lời chào có sẵn trên thiết bị.
+
+Tám bài nghe mẫu có âm thanh đóng gói sẵn. Với đề Listening do AI tạo, EngEdu tạo giọng đọc cho từng phần, kiểm tra dữ liệu âm thanh và lưu trên thiết bị. Bài chỉ mở sau khi tất cả các bản đọc đã sẵn sàng. Khi tạo audio bị gián đoạn, nút tiếp tục dùng lại những bản thu đã lưu. [Gemini speech generation](https://ai.google.dev/gemini-api/docs/speech-generation)
 
 Reading hiển thị bài đọc và phiếu trả lời cạnh nhau trên màn hình rộng. Điện thoại có nút chuyển giữa hai phần. Listening có thanh phát, tua và điều chỉnh tốc độ khi luyện tập. Học viên có thể tô sáng, lưu ghi chú và chuyển đến câu theo số. Speaking hiện nhận xét khi hoàn tất ghi âm các câu của một bài luyện. Writing có nút **Hoàn thành và xem điểm**. Nhận xét AI trích câu trong bài làm, đề xuất cách sửa và giải thích bằng tiếng Việt.
 

@@ -93,9 +93,18 @@ export async function say(
           /natural|neural|premium|enhanced/i.test(v.name),
       ) *
         7;
-    voice = voices
-      .filter((v) => /^en\b/i.test(v.language.replace('_', '-')))
-      .sort((a, b) => score(b) - score(a))[0]?.identifier;
+    if (echoStarted && language === 'en-GB') {
+      const britishQuality = (v: Speech.Voice) =>
+        Number(/natural|neural|premium/i.test(v.name + ' ' + v.identifier)) * 2 +
+        Number(v.quality === Speech.VoiceQuality.Enhanced);
+      voice = voices
+        .filter((v) => /^en[-_]GB(?:[-_]|$)/i.test(v.language))
+        .sort((a, b) => britishQuality(b) - britishQuality(a))[0]?.identifier;
+    } else {
+      voice = voices
+        .filter((v) => /^en\b/i.test(v.language.replace('_', '-')))
+        .sort((a, b) => score(b) - score(a))[0]?.identifier;
+    }
     if (playback === id && !finished) next();
   };
   if (echoStarted) {

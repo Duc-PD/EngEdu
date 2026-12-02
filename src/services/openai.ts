@@ -72,12 +72,15 @@ export function synthesizeSpeech(
       : 'Use a conversational American English accent. ';
   const delivery = lesson
     ? 'Perform an English proficiency test recording at a natural conversational pace. Use connected speech, realistic question intonation and brief pauses between turns and answer choices. For talks, use a clear measured delivery. Preserve facts, numbers, answer letters and every spoken line. Omit speaker labels. Do not announce answers or add commentary.'
-    : 'Speak as a warm, attentive English conversation partner. Use connected speech, gentle emphasis and short natural pauses. Read the given words exactly, with genuine curiosity in questions.';
+    : language === 'en-GB'
+      ? 'You are chatting one-to-one with a friend in southern England. Respond to what they just said, in a relaxed everyday voice. Let contractions and unstressed words run together. Put a little weight on the new information, and take a short beat when the thought changes. Let a follow-up question sound genuinely curious and a request to repeat sound patient. Speak the supplied words exactly.'
+      : 'Speak as a warm, attentive English conversation partner. Use connected speech, gentle emphasis and short natural pauses. Read the given words exactly, with genuine curiosity in questions.';
   return request(
     '/audio/speech',
     JSON.stringify({
       model: 'gpt-4o-mini-tts',
       voice: 'marin',
+      ...(!lesson && language === 'en-GB' && { voiceProfile: 'echo-en-GB' }),
       response_format: 'pcm',
       input,
       instructions: accent + delivery,
