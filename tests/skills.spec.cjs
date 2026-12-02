@@ -43,10 +43,16 @@ test('Echo plays bundled speech and synthesizes a new reply once for subsequent 
 }) => {
   let calls = 0;
   const reply = 'What a lovely afternoon. What did you enjoy most?';
-  await page.route('**/v1/chat/completions', (r) =>
-    r.fulfill(
-      jsonReply({ reply_en: reply, translation_vi: 'Bạn thích điều gì nhất?', grammar_tip: null }),
-    ),
+  await page.route('**/v1/chat/turn', (r) =>
+    r.fulfill({
+      json: {
+        hearing: 'clear',
+        transcript: r.request().postDataJSON().text,
+        reply_en: reply,
+        translation_vi: 'Bạn thích điều gì nhất?',
+        grammar_tip: null,
+      },
+    }),
   );
   await page.route('**/v1/audio/speech', (r) => {
     const body = r.request().postDataJSON();

@@ -15,7 +15,7 @@ Metro phục vụ API ở `/engedu-api/v1` và tài liệu ở `/engedu-material
 
 | Tab | Nội dung |
 | --- | --- |
-| Chat | Chạm micro để nói, chạm lần nữa để gửi. AI chép lời tiếng Anh, hội thoại và sửa lỗi. Có nhập chữ, dịch, nghe lại, đổi chủ đề, giọng và tốc độ đọc. |
+| Chat | Chạm micro để nói rồi chạm lần nữa để gửi. Echo nghe cả tiếng Anh và tiếng Việt, trả lời theo mạch trò chuyện và hỏi lại khi một chi tiết bị lẫn trong tiếng ồn. Có thể trả lời bằng giọng nói hoặc bàn phím. |
 | Grammar | Tìm theo bộ Oxford và CEFR, nghe phát âm, mở ví dụ gốc, tạo bài ôn bằng AI. Có 18 chủ điểm ngữ pháp và cụm từ theo chủ đề. |
 | IELTS | Bốn kỹ năng, đề mẫu có sẵn và đề mới do AI soạn. Thi Listening 30 phút, Reading và Writing 60 phút, Speaking 12 phút. |
 | TOEIC | Parts 1–7, luyện nói và viết trong tình huống công sở. Thi L&R rút gọn 45 phút hoặc đủ 200 câu trong 120 phút, Speaking 20 phút, Writing 60 phút. |

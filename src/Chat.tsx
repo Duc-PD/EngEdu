@@ -18,7 +18,7 @@ import {
 } from 'lucide-react-native';
 import { Echo, TopicArt, type VoiceState } from './Art';
 import { Btn, c, Field, Heading, IconBtn, Notice, s, T, useSettings } from './ui';
-import { askGPTJSON, errorText, transcribeAudio } from './services/openai';
+import { chatTurn, errorText, type ChatTurn, type Hearing } from './services/openai';
 import { releaseUri, say, stopSpeech, useRecorder } from './services/voice';
 
 const topics = [
@@ -50,13 +50,14 @@ const topics = [
     hints: ['I usually start with a meeting.', 'I work with a small team.'],
   },
 ];
-type Reply = { reply_en: string; translation_vi: string; grammar_tip: string | null };
 type Message = {
   id: number;
   text: string;
   role: 'user' | 'assistant';
   vi?: string;
   tip?: string | null;
+  hearing?: Hearing;
+  fragment?: string;
 };
 const greet = (i: number): Message => ({
   id: 0,
@@ -133,28 +134,26 @@ export default function Chat({ visible }: { visible: boolean }) {
       setError(errorText(e));
     }
   }
-  async function respond(text: string, history: Message[], gen: number) {
-    const res = await askGPTJSON<Reply>(
-      'You are Echo, a friendly native English tutor. Stay on the chosen topic. Reply naturally in 2–3 short English sentences and ask a follow-up. JSON fields: reply_en, translation_vi (Vietnamese translation), grammar_tip (one gentle, specific correction in Vietnamese quoting the learner, or null if correct).',
-      JSON.stringify({
-        topic: topics[topic].en,
-        history: history.slice(-14).map((m) => ({ role: m.role, content: m.text })),
-        learner: text,
-      }),
-    );
-    if (
-      !res.reply_en?.trim() ||
-      typeof res.translation_vi !== 'string' ||
-      (res.grammar_tip != null && typeof res.grammar_tip !== 'string')
-    )
-      throw Error('Phản hồi chưa đủ dữ liệu. Hãy gửi lại.');
-    if (gen !== generation.current) return;
+  function context(history: Message[]) {
+    return {
+      topic: topics[topic].en,
+      history: history.slice(-14).map((m) => ({
+        role: m.role,
+        content: m.text,
+        hearing: m.hearing,
+        fragment: m.fragment,
+      })),
+    };
+  }
+  function answer(res: ChatTurn) {
     add({
       id: serial.current++,
       role: 'assistant',
       text: res.reply_en,
       vi: res.translation_vi,
-      tip: res.grammar_tip,
+      tip: res.hearing === 'clear' ? res.grammar_tip : null,
+      hearing: res.hearing,
+      fragment: res.hearing === 'partial' ? res.transcript : undefined,
     });
     setFailed('');
     setState('idle');
@@ -165,15 +164,23 @@ export default function Chat({ visible }: { visible: boolean }) {
     if (!value || lock.current || state === 'listening') return;
     lock.current = true;
     const gen = generation.current;
-    await stopSpeech();
     setError('');
-    setState('thinking');
-    if (!retry) {
-      add({ id: serial.current++, role: 'user', text: value });
-      setInput('');
-    }
     try {
-      await respond(value, retry ? messages.slice(0, -1) : messages, gen);
+      await stopSpeech();
+      setState('thinking');
+      setFailed('');
+      if (recordUri) {
+        releaseUri(recordUri);
+        setRecordUri('');
+      }
+      if (!retry) {
+        add({ id: serial.current++, role: 'user', text: value });
+        setInput('');
+      }
+      const turn = await chatTurn(context(retry ? messages.slice(0, -1) : messages), {
+        text: value,
+      });
+      if (gen === generation.current) answer(turn);
     } catch (e) {
       if (gen === generation.current) {
         setError(errorText(e));
@@ -184,32 +191,29 @@ export default function Chat({ visible }: { visible: boolean }) {
       if (gen === generation.current) lock.current = false;
     }
   }
-  async function transcribe(uri: string, gen: number) {
+  async function listen(uri: string, gen: number) {
     setRecordUri(uri);
-    const text = await transcribeAudio(uri);
+    const turn = await chatTurn(context(messages), { uri });
     if (gen !== generation.current) return;
     releaseUri(uri);
     setRecordUri('');
-    add({ id: serial.current++, role: 'user', text });
-    try {
-      await respond(text, messages, gen);
-    } catch (e) {
-      setFailed(text);
-      throw e;
-    }
+    if (turn.hearing === 'clear')
+      add({ id: serial.current++, role: 'user', text: turn.transcript });
+    answer(turn);
   }
   async function mic(retry = false) {
     if (lock.current) return;
     lock.current = true;
     const gen = generation.current;
     setError('');
+    setFailed('');
     setStarting(true);
     try {
       if (recorder.active || retry) {
         setState('thinking');
         const uri = retry ? recordUri : await recorder.stop();
         if (!uri) throw Error('Chưa có bản ghi. Vui lòng thử lại.');
-        await transcribe(uri, gen);
+        await listen(uri, gen);
       } else {
         if (recordUri) {
           releaseUri(recordUri);
@@ -278,7 +282,11 @@ export default function Chat({ visible }: { visible: boolean }) {
         />
       </View>
       <T size={12} weight="medium" color={c.muted}>
-        {recorder.active ? 'Chạm để gửi bản ghi' : 'Chạm micro để nói'}
+        {recorder.active
+          ? 'Chạm để gửi bản ghi'
+          : ['partial', 'unclear'].includes(messages[messages.length - 1]?.hearing ?? '')
+            ? 'Chạm micro để nói lại'
+            : 'Chạm micro để nói'}
       </T>
     </View>
   );
@@ -422,6 +430,11 @@ export default function Chat({ visible }: { visible: boolean }) {
                           }}
                         >
                           <T size={15}>{m.text}</T>
+                          {!!m.fragment && (
+                            <T size={12} color={c.muted} style={{ marginTop: 5 }}>
+                              Phần Echo nghe rõ: {m.fragment}
+                            </T>
+                          )}
                           {translated.includes(m.id) && m.vi && (
                             <T size={13} color={c.muted} style={{ marginTop: 7 }}>
                               {m.vi}
@@ -480,7 +493,7 @@ export default function Chat({ visible }: { visible: boolean }) {
                     disabled={busy}
                   />
                 )}
-                {!!recordUri && (
+                {!!recordUri && !busy && (
                   <Btn
                     small
                     label="Gửi lại bản ghi"

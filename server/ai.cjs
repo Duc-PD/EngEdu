@@ -3,9 +3,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
+const { conversation } = require('./conversation.cjs');
 
 const prefix = '/engedu-api/v1';
-const routes = new Set(['/chat/completions', '/audio/speech', '/audio/transcriptions']);
+const routes = new Set([
+  '/chat/completions',
+  '/chat/turn',
+  '/audio/speech',
+  '/audio/transcriptions',
+]);
 const voices = ['Kore', 'Puck', 'Aoede'];
 let savedKey;
 function geminiKey() {
@@ -135,21 +141,26 @@ async function geminiRequest(route, body, contentType, key, signal) {
       config.responseMimeType = jsonType;
     }
   }
-  const generate = () => fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/' +
-      encodeURIComponent(model) +
-      ':generateContent',
-    {
-      method: 'POST',
-      signal,
-      headers: { 'x-goog-api-key': key, 'Content-Type': jsonType },
-      body: JSON.stringify({
-        ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-        contents: [{ role: 'user', parts }],
-        generationConfig: config,
-      }),
-    },
-  );
+  const output = await generateGemini(model, system, parts, config, key, signal);
+  return formatOutput(route, output);
+}
+async function generateGemini(model, system, parts, config, key, signal) {
+  const generate = () =>
+    fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/' +
+        encodeURIComponent(model) +
+        ':generateContent',
+      {
+        method: 'POST',
+        signal,
+        headers: { 'x-goog-api-key': key, 'Content-Type': jsonType },
+        body: JSON.stringify({
+          ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+          contents: [{ role: 'user', parts }],
+          generationConfig: config,
+        }),
+      },
+    );
   let response = await generate();
   if (response.status === 503) {
     await response.body?.cancel();
@@ -158,7 +169,9 @@ async function geminiRequest(route, body, contentType, key, signal) {
   }
   if (!response.ok) throw fail(response.status);
   const result = await response.json();
-  const output = result.candidates?.[0]?.content?.parts || [];
+  return result.candidates?.[0]?.content?.parts || [];
+}
+function formatOutput(route, output) {
   if (route === '/audio/speech') {
     const pcm = output.find((p) => p.inlineData?.data)?.inlineData;
     if (
@@ -210,17 +223,23 @@ async function middleware(req, res, next) {
     const openai = process.env.OPENAI_API_KEY || process.env.EXPO_PUBLIC_OPENAI_API_KEY;
     if (!key && !openai) throw fail(424);
     const contentType = req.headers['content-type'] || '';
-    if (
-      !(
-        route === '/audio/transcriptions' ? /^multipart\/form-data\b/i : /^application\/json\b/i
-      ).test(contentType)
-    )
+    const upload =
+      route === '/audio/transcriptions' ||
+      (route === '/chat/turn' && /^multipart\/form-data\b/i.test(contentType));
+    if (!(upload ? /^multipart\/form-data\b/i : /^application\/json\b/i).test(contentType))
       throw fail(415);
-    const body = await readBody(
-      req,
-      route === '/audio/transcriptions' ? 15 * 1024 * 1024 : 250 * 1024,
-    );
-    if (key) {
+    const body = await readBody(req, upload ? 15 * 1024 * 1024 : 250 * 1024);
+    if (route === '/chat/turn') {
+      const turn = await conversation(
+        body,
+        contentType,
+        key,
+        openai,
+        controller.signal,
+        generateGemini,
+      );
+      reply(res, 200, jsonType, JSON.stringify(turn));
+    } else if (key) {
       const [type, result] = await geminiRequest(route, body, contentType, key, controller.signal);
       reply(res, 200, type, result);
     } else {

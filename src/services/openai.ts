@@ -1,4 +1,5 @@
 import { NativeModules, Platform } from 'react-native';
+import { prepareChatAudio } from './chatAudio';
 
 function endpoint() {
   if (process.env.EXPO_PUBLIC_ENGEDU_AI_URL)
@@ -77,21 +78,67 @@ export function synthesizeSpeech(
   );
 }
 
-export async function transcribeAudio(uri: string): Promise<string> {
+async function recordingForm(uri: string, chat = false) {
   const form = new FormData();
-  form.append('model', 'whisper-1');
-  form.append('language', 'en');
   if (Platform.OS === 'web') {
-    const blob = await (await fetch(uri)).blob();
-    const ext = /mp4|m4a/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm';
+    const raw = await (await fetch(uri)).blob();
+    const blob = chat ? await prepareChatAudio(raw) : raw;
+    const ext = /wav/.test(blob.type)
+      ? 'wav'
+      : /mp4|m4a/.test(blob.type)
+        ? 'm4a'
+        : /ogg/.test(blob.type)
+          ? 'ogg'
+          : 'webm';
     form.append('file', blob, 'practice.' + ext);
   } else {
     // React Native's native FormData accepts a file descriptor.
     form.append('file', { uri, name: 'practice.m4a', type: 'audio/mp4' } as unknown as Blob);
   }
+  return form;
+}
+
+export async function transcribeAudio(uri: string): Promise<string> {
+  const form = await recordingForm(uri);
+  form.append('model', 'whisper-1');
+  form.append('language', 'en');
   const result = await request('/audio/transcriptions', form);
   if (!result.text?.trim()) throw new Error('Chưa nghe rõ giọng nói. Bạn hãy thử lại.');
   return result.text.trim();
+}
+
+export type Hearing = 'clear' | 'partial' | 'unclear';
+export type ChatTurn = {
+  hearing: Hearing;
+  transcript: string;
+  reply_en: string;
+  translation_vi: string;
+  grammar_tip: string | null;
+};
+type ChatContext = {
+  topic: string;
+  history: { role: 'user' | 'assistant'; content: string; hearing?: Hearing; fragment?: string }[];
+};
+export async function chatTurn(
+  context: ChatContext,
+  input: { text: string } | { uri: string },
+): Promise<ChatTurn> {
+  let body: string | FormData;
+  if ('uri' in input) {
+    body = await recordingForm(input.uri, true);
+    body.append('context', JSON.stringify(context));
+  } else body = JSON.stringify({ ...context, text: input.text });
+  const turn = await request('/chat/turn', body);
+  if (
+    !turn ||
+    !['clear', 'partial', 'unclear'].includes(turn.hearing) ||
+    typeof turn.transcript !== 'string' ||
+    typeof turn.reply_en !== 'string' ||
+    !turn.reply_en.trim() ||
+    typeof turn.translation_vi !== 'string'
+  )
+    throw Error('Phản hồi chưa đầy đủ. Bạn có thể gửi lại.');
+  return turn;
 }
 
 export async function askGPTJSON<T>(systemPrompt: string, userMessage: string): Promise<T> {

@@ -21,29 +21,32 @@ test.beforeEach(async ({ page }) => {
 test('Chat handles typed and recorded turns, translation and topic changes', async ({
   page,
 }, info) => {
-  let whisper = false,
+  let voice = false,
     history;
-  await page.route('**/v1/audio/transcriptions', async (route) => {
-    const body = route.request().postDataBuffer().toString('latin1');
-    expect(body).toContain('whisper-1');
-    expect(body).toContain('name="file"');
-    whisper = true;
-    await route.fulfill({ json: { text: 'I went to the park.' } });
-  });
-  await page.route('**/v1/chat/completions', async (route) => {
-    const req = route.request().postDataJSON();
-    expect(req.model).toBe('gpt-4o-mini');
-    expect(req.response_format.type).toBe('json_object');
-    history = JSON.parse(req.messages[1].content);
-    await route.fulfill(
-      ai({
+  await page.route('**/v1/chat/turn', async (route) => {
+    const req = route.request();
+    voice = req.headers()['content-type'].startsWith('multipart/');
+    let learner;
+    if (voice) {
+      const form = await new Response(req.postDataBuffer(), {
+        headers: { 'content-type': req.headers()['content-type'] },
+      }).formData();
+      expect(form.get('file').size).toBeGreaterThan(0);
+      history = JSON.parse(form.get('context'));
+      learner = 'I went to the park.';
+    } else {
+      history = req.postDataJSON();
+      learner = history.text;
+    }
+    await route.fulfill({
+      json: {
+        hearing: 'clear',
+        transcript: learner,
         reply_en: 'That sounds lovely. What did you see?',
         translation_vi: 'Nghe hay đấy. Bạn đã thấy gì?',
-        grammar_tip: history.learner.includes('go yesterday')
-          ? 'Dùng went cho hành động hôm qua.'
-          : null,
-      }),
-    );
+        grammar_tip: learner.includes('go yesterday') ? 'Dùng went cho hành động hôm qua.' : null,
+      },
+    });
   });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Trò chuyện với AI' })).toBeVisible();
@@ -59,7 +62,7 @@ test('Chat handles typed and recorded turns, translation and topic changes', asy
   await page.waitForTimeout(1150);
   await page.getByRole('button', { name: 'Gửi bản ghi' }).click();
   await expect(page.getByText('I went to the park.', { exact: true })).toBeVisible();
-  expect(whisper).toBe(true);
+  expect(voice).toBe(true);
   expect(history.history.length).toBeGreaterThan(1);
   await page.getByRole('button', { name: /Du lịch & khám phá/ }).click();
   await expect(page.getByText(/Where would you love to go next/)).toBeVisible();

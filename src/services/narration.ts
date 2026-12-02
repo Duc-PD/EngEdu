@@ -2,6 +2,7 @@ import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { recordingFor } from '../data/recordings';
 import { synthesizeSpeech } from './openai';
+import { wave } from './wave';
 
 export type Narration = { source: number | string; release: () => void };
 const cache = new Map<string, ArrayBuffer>();
@@ -42,35 +43,6 @@ function parts(text: string, cast: string[]) {
   return result;
 }
 
-// The speech endpoint returns signed 16-bit mono PCM at 24 kHz.
-function wave(chunks: ArrayBuffer[]) {
-  const size = chunks.reduce((n, b) => n + b.byteLength, 0);
-  const buffer = new ArrayBuffer(44 + size),
-    bytes = new Uint8Array(buffer),
-    view = new DataView(buffer);
-  const tag = (offset: number, t: string) => {
-    for (let i = 0; i < t.length; i++) bytes[offset + i] = t.charCodeAt(i);
-  };
-  tag(0, 'RIFF');
-  view.setUint32(4, 36 + size, true);
-  tag(8, 'WAVE');
-  tag(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, 24000, true);
-  view.setUint32(28, 48000, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  tag(36, 'data');
-  view.setUint32(40, size, true);
-  let offset = 44;
-  for (const chunk of chunks) {
-    bytes.set(new Uint8Array(chunk), offset);
-    offset += chunk.byteLength;
-  }
-  return buffer;
-}
 export async function loadNarration(
   text: string,
   language: string,
