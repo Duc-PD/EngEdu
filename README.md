@@ -16,7 +16,7 @@ Metro phục vụ API ở `/engedu-api/v1` và tài liệu ở `/engedu-material
 | Tab | Nội dung |
 | --- | --- |
 | Chat | Chạm micro để nói rồi chạm lần nữa để gửi. Echo nghe cả tiếng Anh và tiếng Việt, trả lời theo mạch trò chuyện và hỏi lại khi một chi tiết bị lẫn trong tiếng ồn. Có thể trả lời bằng giọng nói hoặc bàn phím. |
-| Grammar | Tìm theo bộ Oxford và CEFR, nghe phát âm, mở ví dụ gốc, tạo bài ôn bằng AI. Có 18 chủ điểm ngữ pháp và cụm từ theo chủ đề. |
+| Grammar | Tra từ Oxford theo CEFR, học 18 chủ điểm ngữ pháp và tạo bài ôn bằng AI. Cả 12 thì đều có câu khẳng định, phủ định, câu hỏi, dấu hiệu nhận biết và quy tắc chia động từ. |
 | IELTS | Bốn kỹ năng, đề mẫu có sẵn và đề mới do AI soạn. Thi Listening 30 phút, Reading và Writing 60 phút, Speaking 12 phút. |
 | TOEIC | Parts 1–7, luyện nói và viết trong tình huống công sở. Thi L&R rút gọn 45 phút hoặc đủ 200 câu trong 120 phút, Speaking 20 phút, Writing 60 phút. |
 
@@ -41,6 +41,10 @@ IELTS Speaking dành 4 phút cho Part 1, 1 phút chuẩn bị và 2 phút nói c
 Danh mục Oxford có 5.975 mục theo từ và loại từ. Mỗi mục liên kết tới mục từ của Oxford để đọc ví dụ gốc. Phiên âm, nghĩa Việt và câu minh họa ngoại tuyến được ghép từ nguồn Anh–Việt mở và phần bổ sung của EngEdu. Các đề mẫu được biên soạn cho ứng dụng. [Oxford 3000 & 5000](https://www.oxfordlearnersdictionaries.com/wordlists/oxford3000-5000)
 
 Dữ liệu từ điển Anh–Việt được trích chọn, ghép theo từ loại và bổ sung cho mục thiếu. Phần dữ liệu phái sinh được cung cấp dưới CC BY-SA 4.0. Các tác giả và nguồn gốc được ghi trong `src/data/DICTIONARY-ATTRIBUTION.md` và `src/data/DICTIONARY-LICENSE.txt`. Có thể tái tạo bằng `node scripts/build-lexicon.cjs <oxford-list.html> <dictionary_en_vi.db>` trên Node có hỗ trợ `node:sqlite`. [Nguồn dữ liệu Anh–Việt](https://github.com/skypediacode/english-vietnamese-dictionary)
+
+Trong **Grammar → Cụm từ**, có thể tra ngoại tuyến 3.690 mục thuộc ba nhóm Phrasal Verbs, Collocations và Idioms bằng tiếng Anh hoặc nghĩa tiếng Việt có dấu hay không dấu. Có 159 cụm được biên soạn theo ba chủ đề đời sống, công việc và học thuật. Mỗi nghĩa có ví dụ riêng, có thể mở thêm nghĩa và nghe cách dùng của cụm trong câu.
+
+Tệp `src/data/phrase-dictionary.json` được trích lọc từ từ điển Anh–Việt của Skypedia. Tạo lại tệp bằng `node scripts/build-phrase-dictionary.cjs <dictionary_en_vi.db>` với Node hỗ trợ `node:sqlite`. Bản dữ liệu nguồn có SHA-256 `0166ecc317694b8cc210b634689b42302a7a4b11188c8810df31f5b5a90cd791`. Bản trích dùng cùng giấy phép với nguồn. [Từ điển và tác giả](https://github.com/skypediacode/english-vietnamese-dictionary) · [Giấy phép CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
 Sáu ảnh bài tập lấy từ bộ dữ liệu scikit-image 0.25.2, gồm coffee (Rachel Michetti), camera, astronaut (NASA), rocket (SpaceX), stereo motorcycle (Middlebury Stereo Datasets) và Chelsea (Stefan van der Walt). [Thông tin tác giả và nguồn ảnh](https://scikit-image.org/docs/0.25.x/api/skimage.data.html)
 

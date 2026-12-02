@@ -134,7 +134,7 @@ export function Segments<TItem extends string>({
         {items.map((item) => (
           <Pressable
             accessibilityRole="tab"
-            accessibilityState={{ selected: item === value }}
+            aria-selected={item === value}
             key={item}
             onPress={() => onChange(item)}
             style={[s.segment, item === value && { backgroundColor: c.ink, borderColor: c.ink }]}

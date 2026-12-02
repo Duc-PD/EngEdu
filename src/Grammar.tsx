@@ -10,7 +10,9 @@ import {
   Volume2,
 } from 'lucide-react-native';
 import data from './data/oxford.json';
-import { grammarTopics, phrases } from './data/grammar';
+import { grammarTopics } from './data/grammar';
+import { tenseDetails, type TenseDetails } from './data/tenses';
+import { PhraseBrowser, type PhraseFilter } from './PhraseBrowser';
 import { Btn, Busy, c, Field, Heading, Notice, s, Segments, T, useSettings } from './ui';
 import { askGPTJSON, errorText } from './services/openai';
 import { say } from './services/voice';
@@ -111,6 +113,56 @@ function AIReview({
     </View>
   );
 }
+function TenseLesson({ topic, details }: { topic: string[]; details: TenseDetails }) {
+  const forms = [
+    ['Khẳng định', topic[1], topic[3]],
+    ['Phủ định', ...details.negative],
+    ['Nghi vấn', ...details.question],
+  ];
+  return (
+    <View style={{ gap: 14 }}>
+      <T>{topic[2]}</T>
+      <View style={{ backgroundColor: c.pale, borderRadius: 12, padding: 14, gap: 13 }}>
+        {forms.map(([label, formula, example]) => (
+          <View key={label} style={{ gap: 2 }}>
+            <T color={c.teal} weight="strong" size={13}>
+              {label}
+            </T>
+            <T weight="medium">{formula}</T>
+            <T selectable size={14}>
+              {example}
+            </T>
+          </View>
+        ))}
+        <View>
+          <T color={c.teal} weight="strong" size={13}>
+            Câu hỏi có từ để hỏi
+          </T>
+          <T selectable size={14}>
+            {details.wh}
+          </T>
+        </View>
+      </View>
+      <T size={12} color={c.muted}>
+        S là chủ ngữ. V là động từ nguyên mẫu, V2 là dạng quá khứ và V3 là quá khứ phân từ.
+      </T>
+      <View style={{ gap: 4 }}>
+        <T weight="strong" size={17}>
+          Dấu hiệu nhận biết
+        </T>
+        <T>{details.signals}</T>
+      </View>
+      <View style={{ gap: 7 }}>
+        <T weight="strong" size={17}>
+          Quy tắc chia động từ
+        </T>
+        {details.rules.map((rule) => (
+          <T key={rule}>• {rule}</T>
+        ))}
+      </View>
+    </View>
+  );
+}
 export default function Grammar() {
   const [tab, setTab] = useState('Từ vựng Oxford'),
     [level, setLevel] = useState('A1'),
@@ -118,9 +170,15 @@ export default function Grammar() {
     [query, setQuery] = useState(''),
     [page, setPage] = useState(0);
   const [selected, setSelected] = useState<(string | number)[] | null>(null),
-    [unit, setUnit] = useState<number | null>(null),
-    [kind, setKind] = useState('Phrasal Verbs'),
-    [theme, setTheme] = useState('Tất cả');
+    [unit, setUnit] = useState<number | null>(null);
+  const [phraseFilter, setPhraseFilter] = useState<PhraseFilter>({
+    kind: 'Mọi loại',
+    theme: 'Tất cả',
+    query: '',
+    page: 0,
+  });
+  const topic = unit === null ? undefined : grammarTopics[unit];
+  const tense = topic && tenseDetails[topic[0]];
   const prefs = useSettings();
   const speak = (value: string) => void say(value, prefs.rate, undefined, prefs.language);
   const found = useMemo(
@@ -252,7 +310,7 @@ export default function Grammar() {
           </View>
         ))}
       {tab === 'Ngữ pháp' &&
-        (unit === null ? (
+        (!topic ? (
           <View style={s.card}>
             {grammarTopics.map((g, i) => (
               <Pressable
@@ -273,53 +331,43 @@ export default function Grammar() {
           <View style={s.card}>
             <Btn small icon={ArrowLeft} label="Các chủ điểm" onPress={() => setUnit(null)} />
             <T size={23} weight="strong">
-              {grammarTopics[unit][0]}
+              {topic[0]}
             </T>
-            <View style={{ backgroundColor: c.pale, borderRadius: 12, padding: 13 }}>
-              <T weight="medium" color={c.teal}>
-                {grammarTopics[unit][1]}
-              </T>
-            </View>
-            <T>{grammarTopics[unit][2]}</T>
-            <T color={c.muted}>“{grammarTopics[unit][3]}”</T>
-            <AIReview key={unit} word={grammarTopics[unit].join('\n')} count={5} grammar />
+            {tense ? (
+              <TenseLesson topic={topic} details={tense} />
+            ) : (
+              <>
+                <View style={{ backgroundColor: c.pale, borderRadius: 12, padding: 13 }}>
+                  <T weight="medium" color={c.teal}>
+                    {topic[1]}
+                  </T>
+                </View>
+                <T>{topic[2]}</T>
+                <T color={c.muted}>“{topic[3]}”</T>
+              </>
+            )}
+            <AIReview
+              key={topic[0]}
+              word={
+                tense
+                  ? [
+                      ...topic,
+                      ...tense.negative,
+                      ...tense.question,
+                      tense.wh,
+                      tense.signals,
+                      ...tense.rules,
+                      'Cover affirmative, negative, question formation, tense selection in context, and verb forms in the five questions.',
+                    ].join('\n')
+                  : topic.join('\n')
+              }
+              count={5}
+              grammar
+            />
           </View>
         ))}
       {tab === 'Cụm từ' && (
-        <>
-          <Segments
-            items={['Phrasal Verbs', 'Collocations', 'Idioms']}
-            value={kind}
-            onChange={setKind}
-          />
-          <Segments
-            items={['Tất cả', 'Đời sống', 'Công việc', 'Học thuật']}
-            value={theme}
-            onChange={setTheme}
-          />
-          {phrases
-            .filter((p) => p[0] === kind && (theme === 'Tất cả' || p[1] === theme))
-            .map((p) => (
-              <View key={p[2]} style={s.card}>
-                <T size={12} color={c.teal} weight="medium">
-                  {p[1]}
-                </T>
-                <T size={22} weight="strong">
-                  {p[2]}
-                </T>
-                <T>
-                  {p[3]} · {p[4]}
-                </T>
-                <T color={c.muted}>“{p[5]}”</T>
-                <Btn
-                  small
-                  label="Nghe cụm từ"
-                  icon={Volume2}
-                  onPress={() => speak(p[2] + '. ' + p[5])}
-                />
-              </View>
-            ))}
-        </>
+        <PhraseBrowser filter={phraseFilter} setFilter={setPhraseFilter} speak={speak} />
       )}
     </View>
   );
