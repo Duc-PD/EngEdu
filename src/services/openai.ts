@@ -39,7 +39,16 @@ async function request(path: string, body: string | FormData, audioSignal?: Abor
           'Máy chủ AI chưa xử lý được yêu cầu (HTTP ' + response.status + '). Hãy thử lại.',
       );
     }
-    return audioSignal ? await response.arrayBuffer() : await response.json();
+    if (audioSignal) {
+      if (
+        !/^(?:application\/octet-stream|audio\/(?:pcm|l16|raw))\b/i.test(
+          response.headers.get('content-type') ?? '',
+        )
+      )
+        throw Error('Dịch vụ giọng đọc chưa trả về âm thanh hợp lệ.');
+      return await response.arrayBuffer();
+    }
+    return await response.json();
   } catch (error) {
     if (audioSignal?.aborted) throw Error('Đã dừng phát.');
     if (controller.signal.aborted) throw new Error('Yêu cầu đã hết thời gian chờ. Hãy thử lại.');
@@ -141,6 +150,8 @@ export async function chatTurn(
   return turn;
 }
 
+export class InvalidAIResponse extends Error {}
+
 export async function askGPTJSON<T>(systemPrompt: string, userMessage: string): Promise<T> {
   const result = await request(
     '/chat/completions',
@@ -162,7 +173,7 @@ export async function askGPTJSON<T>(systemPrompt: string, userMessage: string): 
     if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw Error();
     return parsed as T;
   } catch {
-    throw new Error('AI trả về dữ liệu chưa đầy đủ. Hãy thử lại.');
+    throw new InvalidAIResponse('AI trả về dữ liệu chưa đầy đủ. Hãy thử lại.');
   }
 }
 export function errorText(error: unknown) {

@@ -10,14 +10,13 @@ import {
   History,
   Play,
 } from 'lucide-react-native';
-import { Btn, Busy, c, Notice, s, Segments, T } from '../ui';
-import type { Block, Exam } from '../data/practice';
+import { Btn, Busy, c, Notice, s, Segments, T, useSettings } from '../ui';
+import type { Exam } from '../data/practice';
 import { errorText, transcribeAudio } from '../services/openai';
 import { dropClip, keepClip, readClip } from '../services/examAudio';
 import { releaseUri, stopSpeech, useRecorder } from '../services/voice';
 import {
   duration,
-  generate,
   grade,
   makePlan,
   modes,
@@ -27,9 +26,19 @@ import {
   type Grade,
 } from './engine';
 import { Exercise, Result } from './Exercise';
+import {
+  draftPaper,
+  fillPaper,
+  newId,
+  readPaper,
+  readyBlocks,
+  savePaper,
+  type Paper,
+} from './papers';
+import { AnswerKey, PaperShelf } from './PaperShelf';
 
-type Session = Attempt & { clips: Record<string, string> };
-type Past = { id: string; mode: string; date: number; result: Grade };
+type Session = Attempt & { clips: Record<string, string>; paperCode?: string };
+type Past = { id: string; mode: string; date: number; result: Grade; paperCode?: string };
 type Store = { attempt: Session | null; history: Past[] };
 const empty: Store = { attempt: null, history: [] };
 const clock = (ms: number) => {
@@ -39,6 +48,9 @@ const clock = (ms: number) => {
 
 export default function TestPanel({ exam, visible }: { exam: Exam; visible: boolean }) {
   const key = 'engedu:exams:v1:' + exam;
+  const { language } = useSettings();
+  const [pastPaper, setPastPaper] = useState<Paper | null>(null),
+    [version, bump] = useState(0);
   const [store, setStore] = useState<Store>(empty),
     latest = useRef<Store>(empty),
     writes = useRef(Promise.resolve());
@@ -60,7 +72,24 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
     submitted = useRef(false),
     grading = useRef(false),
     attempted = useRef('');
-  const prepared = useRef<{ mode: string; blocks: Block[] } | null>(null);
+  const prepared = useRef<{ paper: Paper; saved: boolean } | null>(null);
+  const job = useRef<AbortController | null>(null);
+  useEffect(() => () => job.current?.abort(), []);
+  useEffect(() => {
+    let live = true;
+    setPastPaper(null);
+    if (past?.paperCode)
+      readPaper(past.paperCode)
+        .then((p) => {
+          if (live) setPastPaper(p);
+        })
+        .catch((e) => {
+          if (live) setError(errorText(e));
+        });
+    return () => {
+      live = false;
+    };
+  }, [past]);
   const commit = useCallback(
     (fn: (s: Store) => Store) => {
       const next = fn(latest.current);
@@ -153,9 +182,31 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
         await dropClip(ref);
       }
       const done = latest.current.attempt!;
-      const result = await grade(done);
+      const result = await grade(done).catch((e): Grade => {
+        const stats = objective(done);
+        if (!stats) throw e;
+        return {
+          score: stats.score,
+          max: done.exam === 'IELTS' ? 9 : 990,
+          summary:
+            'Đã đối chiếu với đáp án lưu trong đề. Bạn làm đúng ' +
+            stats.right +
+            ' / ' +
+            stats.total +
+            ' câu.',
+          criteria: Object.entries(stats.groups).map(([name, g]) => ({
+            name,
+            score: g.right + '/' + g.total,
+            feedback: 'Số câu trả lời đúng.',
+          })),
+          errors: stats.errors,
+          plan: [],
+          model: '',
+        };
+      });
       const record: Past = {
         id: done.id,
+        paperCode: done.paperCode,
         mode: done.mode,
         date: Math.min(Date.now(), done.end),
         result,
@@ -243,36 +294,35 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
     if (!phase(v, t).indices.includes(Number(id.split('.')[0]))) return;
     update((x) => ({ ...x, answers: { ...x.answers, [id]: text } }));
   }
-  async function begin() {
-    if (building.current || !ready) return;
+  async function begin(existing?: Paper) {
+    if (building.current || !ready || latest.current.attempt) return;
     building.current = true;
     setError('');
-    setPast(null);
+    const controller = new AbortController();
+    job.current = controller;
     try {
-      const specs = makePlan(exam, mode);
-      if (prepared.current?.mode !== mode) prepared.current = { mode, blocks: [] };
-      const completed = prepared.current!.blocks;
-      for (let i = completed.length; i < specs.length; i++) {
-        setBusy('Đang soạn phần ' + (i + 1) + ' / ' + specs.length + '…');
-        completed.push(
-          await generate(
-            exam,
-            specs[i],
-            'Test block ' +
-              (i + 1) +
-              '. Previous titles: ' +
-              completed.map((b) => b.title).join(', '),
-          ),
-        );
+      setBusy('Đang mở đề…');
+      if (existing) prepared.current = { paper: existing, saved: true };
+      else if (prepared.current?.paper.mode !== mode)
+        prepared.current = { paper: draftPaper(exam, 'test', mode, language), saved: false };
+      const work = prepared.current!;
+      if (!work.saved) {
+        await fillPaper(work.paper, makePlan(exam, work.paper.mode), setBusy, controller.signal);
+        await savePaper(work.paper);
+        work.saved = true;
+        bump((v) => v + 1);
       }
+      const blocks = await readyBlocks(work.paper, setBusy, controller.signal);
+      if (controller.signal.aborted) return;
       const start = Date.now();
       const session: Session = {
-        id: exam + '-' + start,
+        id: newId(),
+        paperCode: work.paper.code,
         exam,
-        mode,
+        mode: work.paper.mode,
         start,
-        end: start + duration(exam, mode) * 60000,
-        blocks: [...completed],
+        end: start + duration(exam, work.paper.mode) * 60000,
+        blocks,
         answers: {},
         clips: {},
         locked: false,
@@ -280,6 +330,7 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
       attempted.current = '';
       prepared.current = null;
       setPage(0);
+      setPast(null);
       setNow(start);
       commit((s) => ({ ...s, attempt: session }));
     } catch (e) {
@@ -310,6 +361,7 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
             Bài thi đã nộp
           </T>
           <T color={c.muted}>{a.mode} · Đã khóa câu trả lời.</T>
+          {a.paperCode && <T>Mã đề · {a.paperCode}</T>}
           {stats && (
             <T>
               {stats.right} / {stats.total} câu đúng · Điểm ước lượng {stats.score}
@@ -318,12 +370,18 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
           {busy && <Busy text={busy} />}
           <Notice message={error} />
           {!busy && <Btn label="Chấm lại bài đã lưu" onPress={() => void evaluate()} />}
+          {!busy && a.paperCode && <AnswerKey blocks={a.blocks} />}
         </View>
       );
     }
     return (
       <View style={{ gap: 12 }}>
         <View style={[s.card, { padding: 14 }]}>
+          {a.paperCode && (
+            <T size={13} color={c.muted}>
+              Mã đề · {a.paperCode}
+            </T>
+          )}
           <View style={[s.wrap, { justifyContent: 'space-between' }]}>
             <View style={s.row}>
               <Clock3 size={19} color={c.teal} />
@@ -401,11 +459,26 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
   if (past)
     return (
       <View style={{ gap: 12 }}>
-        <Btn small icon={ArrowLeft} label="Về phòng thi" onPress={() => setPast(null)} />
+        <Btn
+          small
+          icon={ArrowLeft}
+          label="Về phòng thi"
+          disabled={!!busy}
+          onPress={() => setPast(null)}
+        />
         <T size={13} color={c.muted}>
           {exam} · {past.mode} · {new Date(past.date).toLocaleDateString('vi-VN')}
         </T>
+        {past.paperCode && <T>Mã đề · {past.paperCode}</T>}
         <Result grade={past.result} />
+        {pastPaper?.code === past.paperCode && pastPaper && (
+          <>
+            <AnswerKey blocks={pastPaper.blocks} />
+            <Btn label="Làm lại đề này" disabled={!!busy} onPress={() => void begin(pastPaper)} />
+          </>
+        )}
+        {!!busy && <Busy text={busy} />}
+        <Notice message={error} />
       </View>
     );
   const specs = makePlan(exam, mode);
@@ -444,13 +517,21 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
         <Btn
           variant="main"
           icon={Play}
-          label={prepared.current?.mode === mode ? 'Tiếp tục tạo đề' : 'Tạo đề và bắt đầu'}
+          label={prepared.current?.paper.mode === mode ? 'Tiếp tục tạo đề' : 'Tạo đề và bắt đầu'}
           disabled={!!busy}
           onPress={() => void begin()}
         />
         {!!busy && <Busy text={busy} />}
         <Notice message={error} />
       </View>
+      <PaperShelf
+        exam={exam}
+        kind="test"
+        mode={mode}
+        disabled={!!busy}
+        open={(p) => void begin(p)}
+        version={version}
+      />
       <View style={s.card}>
         <View style={s.row}>
           <History size={19} color={c.teal} />
@@ -471,7 +552,8 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
                 ' · ' +
                 x.result.score +
                 '/' +
-                x.result.max
+                x.result.max +
+                (x.paperCode ? ' · ' + x.paperCode : '')
               }
               onPress={() => setPast(x)}
             />

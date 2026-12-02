@@ -416,7 +416,14 @@ export default function Worksheet({
           </ScrollView>
         )}
       </View>
-      {listening && <ListeningPlayer text={block.material} exam={exam} />}
+      {listening && (
+        <ListeningPlayer
+          key={block.audioRef ?? block.material}
+          text={block.material}
+          exam={exam}
+          sourceUri={block.audioRef}
+        />
+      )}
       <View style={[s.wrap, w.footer]}>
         <View style={[s.wrap, { flexGrow: 1, gap: 5 }]}>
           {block.questions.map((q, i) => (

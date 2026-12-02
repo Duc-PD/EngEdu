@@ -6,6 +6,7 @@ import { recordingFor } from '../data/recordings';
 import { loadNarration, type Narration } from '../services/narration';
 import { say, stopSpeech } from '../services/voice';
 import { errorText } from '../services/openai';
+import { readClip } from '../services/examAudio';
 import { c, IconBtn, Notice, s, T, useSettings } from '../ui';
 const time = (n: number) => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
 export default function ListeningPlayer({
@@ -17,9 +18,11 @@ export default function ListeningPlayer({
   exam: boolean;
   sourceUri?: string;
 }) {
-  const prefs = useSettings(),
-    sample = sourceUri || recordingFor(text, prefs.language);
-  const player = useAudioPlayer(sample ?? null, { updateInterval: 200 }),
+  const prefs = useSettings();
+  const [storedUri, setStoredUri] = useState('');
+  const stored = sourceUri?.startsWith('clip:');
+  const sample = stored ? storedUri : sourceUri || recordingFor(text, prefs.language);
+  const player = useAudioPlayer(sample || null, { updateInterval: 200 }),
     status = useAudioPlayerStatus(player);
   const [rate, setRate] = useState(1),
     [muted, setMuted] = useState(false),
@@ -31,6 +34,25 @@ export default function ListeningPlayer({
   const clip = useRef<Narration | null>(null),
     controller = useRef<AbortController | null>(null),
     mounted = useRef(true);
+  useEffect(() => {
+    if (!stored || !sourceUri) return;
+    let active = true,
+      url = '';
+    readClip(sourceUri)
+      .then((uri) => {
+        if (active) {
+          url = uri;
+          setStoredUri(uri);
+        } else URL.revokeObjectURL(uri);
+      })
+      .catch((e) => {
+        if (active) setError(errorText(e));
+      });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [sourceUri, stored]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -100,7 +122,7 @@ export default function ListeningPlayer({
     } catch (e) {
       if (mounted.current) {
         if (sourceUri) {
-          setError('Không tải được bản thu. Bạn có thể mở bản thu gốc bên dưới.');
+          setError('Không phát được bản thu. Hãy mở lại bài nghe.');
           return;
         }
         setFallback(true);
@@ -177,7 +199,7 @@ export default function ListeningPlayer({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={playing ? 'Tạm dừng bài nghe' : 'Nghe bài'}
-            disabled={loading}
+            disabled={loading || (!!stored && !storedUri)}
             onPress={() => void toggle()}
             style={{
               width: 42,

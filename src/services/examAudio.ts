@@ -1,4 +1,33 @@
 import { Platform } from 'react-native';
+import { File, Paths } from 'expo-file-system';
+import { renderWave } from './narration';
+
+export async function prepareListeningTrack(
+  id: string,
+  text: string,
+  language: string,
+  signal: AbortSignal,
+) {
+  const file = Platform.OS === 'web' ? null : new File(Paths.document, id + '.wav');
+  if (file?.exists && file.size > 44) return file.uri;
+  if (!file && (await webStore('readonly', (s) => s.getKey(id)))) return 'clip:' + id;
+  const audio = await renderWave(text, language, true, signal);
+  if (!file) {
+    await webStore('readwrite', (s) => s.put(new Blob([audio], { type: 'audio/wav' }), id));
+    return 'clip:' + id;
+  }
+  const temp = new File(Paths.cache, id + '-' + Math.random().toString(36).slice(2) + '.wav');
+  try {
+    temp.create();
+    temp.write(new Uint8Array(audio));
+    if (file.exists && file.size <= 44) file.delete();
+    if (!file.exists) temp.move(file);
+    return file.uri;
+  } finally {
+    // move() updates the File object's URI to the destination.
+    if (temp.uri !== file.uri && temp.exists) temp.delete();
+  }
+}
 
 async function webStore<T>(
   mode: IDBTransactionMode,

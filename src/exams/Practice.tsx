@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Check, Sparkles } from 'lucide-react-native';
-import { Btn, Busy, c, Field, Notice, s, Segments, T } from '../ui';
+import { Btn, Busy, c, Field, Notice, s, Segments, T, useSettings } from '../ui';
 import { lessons, type Block, type Exam, type Skill } from '../data/practice';
 import { errorText, transcribeAudio } from '../services/openai';
 import { releaseUri, stopSpeech, useRecorder } from '../services/voice';
-import { generate, grade, type Grade } from './engine';
+import { grade, type Grade } from './engine';
+import { draftPaper, fillPaper, newId, readyBlocks, savePaper, type Paper } from './papers';
+import { AnswerKey, PaperShelf } from './PaperShelf';
 import { Exercise, Result } from './Exercise';
 import Published, { PublicationDocument } from './Published';
 import { publishedTasks } from '../data/publishedProductive';
@@ -13,6 +15,13 @@ import { usePublishedDraft } from './usePublishedDraft';
 
 export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) {
   const options = lessons[exam].filter((l) => l.skill === skill);
+  const { language } = useSettings();
+  const [paper, setPaper] = useState<Paper | null>(null),
+    [version, bump] = useState(0),
+    [session, setSession] = useState(''),
+    [preparing, setPreparing] = useState(false);
+  const draft = useRef<{ paper: Paper; saved: boolean } | null>(null),
+    job = useRef<AbortController | null>(null);
   const [part, setPart] = useState(options[0].part),
     [practiceBlock, setBlock] = useState<Block>(options[0].sample);
   const [source, setSource] = useState<'Bài luyện' | 'Đề đã công bố'>('Bài luyện');
@@ -41,6 +50,7 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
     live.current = true;
     return () => {
       live.current = false;
+      job.current?.abort();
       void stopSpeech();
     };
   }, []);
@@ -56,6 +66,47 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
     clearFeedback();
     setBlock(next);
     setPracticeAnswers({});
+  }
+  async function openPaper(existing?: Paper) {
+    await run('Đang mở đề…', async () => {
+      const controller = new AbortController();
+      job.current = controller;
+      setPreparing(true);
+      try {
+        if (existing) draft.current = { paper: existing, saved: true };
+        const work = (draft.current ??= {
+          paper: draftPaper(exam, 'practice', skill, language),
+          saved: false,
+        });
+        const progress = (message: string) => {
+          if (live.current) setBusy(message);
+        };
+        if (!work.saved) {
+          const lesson = options.find((l) => l.part === part)!;
+          const count =
+            !objective || part === 'Part 1'
+              ? 1
+              : exam === 'IELTS' && skill === 'Listening'
+                ? 10
+                : part === 'Part 6'
+                  ? 4
+                  : 3;
+          await fillPaper(work.paper, [{ lesson, count }], progress, controller.signal);
+          await savePaper(work.paper);
+          work.saved = true;
+          if (live.current) bump((n) => n + 1);
+        }
+        const [next] = await readyBlocks(work.paper, progress, controller.signal);
+        if (!live.current || controller.signal.aborted) return;
+        reset(next);
+        setPaper(work.paper);
+        setSession(newId());
+        setPart(next.part);
+        draft.current = null;
+      } finally {
+        if (live.current) setPreparing(false);
+      }
+    });
   }
   async function run(label: string, work: () => Promise<void>) {
     if (lock.current) return;
@@ -126,6 +177,15 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
     return (
       <View style={{ gap: 14 }}>
         <Result grade={g} />
+        {!publication && paper && (
+          <>
+            <T>Mã đề · {paper.code}</T>
+            <AnswerKey blocks={paper.blocks} />
+            <Btn label="Làm lại đề này" disabled={!!busy} onPress={() => void openPaper(paper)} />
+            {!!busy && <Busy text={busy} />}
+            <Notice message={error} />
+          </>
+        )}
         <Btn label="Xem lại bài làm" onPress={() => setGrade(null)} />
       </View>
     );
@@ -147,6 +207,8 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
           onChange={(p) => {
             if (lock.current || recording) return;
             setPart(p);
+            setPaper(null);
+            draft.current = null;
             reset(options.find((l) => l.part === p)!.sample);
           }}
         />
@@ -186,73 +248,90 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
             <View style={[s.wrap, { justifyContent: 'space-between' }]}>
               <T size={13} color={c.soft}>
                 {exam} · {skill}
+                {paper ? ' · Mã đề ' + paper.code : ''}
               </T>
               <Btn
                 small
                 icon={Sparkles}
-                label="Tạo bài mới với AI"
+                label={draft.current ? 'Tiếp tục chuẩn bị bài' : 'Tạo bài mới với AI'}
                 disabled={!!busy || !!recording}
-                onPress={() =>
-                  void run('Đang soạn bài…', async () => {
-                    const l = options.find((v) => v.part === part)!;
-                    const b = await generate(exam, {
-                      lesson: l,
-                      count:
-                        !objective || part === 'Part 1'
-                          ? 1
-                          : exam === 'IELTS' && skill === 'Listening'
-                            ? 10
-                            : part === 'Part 6'
-                              ? 4
-                              : 3,
-                    });
-                    if (live.current) reset(b);
-                  })
-                }
+                onPress={() => void openPaper()}
               />
             </View>
           )}
-          <Exercise
-            key={publication?.id ?? part + block.title}
-            hideHeading={!!publication}
-            block={block}
-            prefix="0"
-            sessionId={'practice-' + exam + '-' + part}
-            first={
-              exam === 'IELTS' && skill === 'Listening' ? (Number(part.slice(-1)) - 1) * 10 + 1 : 1
-            }
-            answers={answers}
-            change={(id, v) => {
-              setAnswers({ ...answers, [id]: v });
-              setReview(false);
-              setGrade(null);
-            }}
-            listening={skill === 'Listening'}
-            review={review}
-            record={record}
-            recording={recording}
-            busy={!!busy}
-            locked={!!busy || (!!publication && !saved.ready)}
-          />
-          {clip && (
-            <Btn
-              small
-              label="Thử chuyển văn bản lại"
-              onPress={() => void run('Đang xử lý bản ghi…', () => transcribe(clip.uri, clip.id))}
+          {!publication && (
+            <PaperShelf
+              kind="practice"
+              exam={exam}
+              mode={skill}
+              open={(p) => void openPaper(p)}
+              disabled={!!busy || !!recording}
+              version={version}
             />
           )}
-          <Btn
-            icon={Check}
-            variant="main"
-            label={objective ? 'Kiểm tra đáp án' : 'Hoàn thành và xem điểm'}
-            disabled={
-              !!busy || !!recording || !canAssess || !Object.values(answers).some((v) => v.trim())
-            }
-            onPress={() => {
-              if (objective) setReview(true);
-              else void run('Đang nhận xét bài làm…', () => assess(answers));
-            }}
-          />
+          {!preparing && (
+            <>
+              <Exercise
+                key={publication?.id ?? session + part + block.title}
+                hideHeading={!!publication}
+                block={block}
+                prefix="0"
+                sessionId={
+                  paper && !publication
+                    ? paper.code + '-' + session
+                    : 'practice-' + exam + '-' + part
+                }
+                first={
+                  exam === 'IELTS' && skill === 'Listening'
+                    ? (Number(part.slice(-1)) - 1) * 10 + 1
+                    : 1
+                }
+                answers={answers}
+                change={(id, v) => {
+                  setAnswers({ ...answers, [id]: v });
+                  setReview(false);
+                  setGrade(null);
+                }}
+                listening={skill === 'Listening'}
+                review={review}
+                record={record}
+                recording={recording}
+                busy={!!busy}
+                locked={!!busy || (!!publication && !saved.ready)}
+              />
+              {review && !publication && paper && (
+                <Btn
+                  label="Làm lại đề này"
+                  onPress={() => void openPaper(paper)}
+                  disabled={!!busy}
+                />
+              )}
+              {clip && (
+                <Btn
+                  small
+                  label="Thử chuyển văn bản lại"
+                  onPress={() =>
+                    void run('Đang xử lý bản ghi…', () => transcribe(clip.uri, clip.id))
+                  }
+                />
+              )}
+              <Btn
+                icon={Check}
+                variant="main"
+                label={objective ? 'Kiểm tra đáp án' : 'Hoàn thành và xem điểm'}
+                disabled={
+                  !!busy ||
+                  !!recording ||
+                  !canAssess ||
+                  !Object.values(answers).some((v) => v.trim())
+                }
+                onPress={() => {
+                  if (objective) setReview(true);
+                  else void run('Đang nhận xét bài làm…', () => assess(answers));
+                }}
+              />
+            </>
+          )}
           {!!busy && <Busy text={busy} />}
           <Notice message={error} />
         </>

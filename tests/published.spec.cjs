@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { recording } = require('./listening-fixture.cjs');
 
 test('Official materials pair a recording with its paper and preserve answers separately', async ({
   page,
@@ -43,10 +44,16 @@ test('TOEIC Part 2 generates three spoken alternatives and preserves distinct vo
   page,
 }) => {
   const material =
-    'Mia: Where is the office?\nBen: A. On the left.\nBen: B. Next year.\nBen: C. It was late.';
-  let audioCalls = 0;
+    'Mia: Where is the office?\nBen: A. On the left. B. Next year. C. It was late.\nMia: When do you open?\nBen: A. At nine. B. The manager. C. Our lobby.\nMia: Who has the key?\nBen: A. The guard. B. Yesterday. C. On sale.';
+  let audioCalls = 0,
+    textCalls = 0,
+    release;
+  const waiting = new Promise((resolve) => {
+    release = resolve;
+  });
   await page.route('**/v1/chat/completions', (route) => {
     const prompt = route.request().postDataJSON().messages[0].content;
+    textCalls++;
     expect(prompt).toContain('exactly 3 alternatives');
     return route.fulfill({
       json: {
@@ -59,8 +66,11 @@ test('TOEIC Part 2 generates three spoken alternatives and preserves distinct vo
                 questions: Array.from({ length: 3 }, (_, i) => ({
                   kind: 'choice',
                   prompt: 'Choose the best response for item ' + (i + 1),
-                  options: ['A', 'B', 'C'],
-                  answer: 'A',
+                  options:
+                    i === 0
+                      ? ['A. On the left.', 'B. Next year.', 'C. It was late.']
+                      : ['A', 'B', 'C'],
+                  answer: i === 0 ? 'A. On the left.' : 'A',
                   explanation: 'Đáp án nêu vị trí.',
                 })),
               }),
@@ -70,20 +80,44 @@ test('TOEIC Part 2 generates three spoken alternatives and preserves distinct vo
       },
     });
   });
-  await page.route('**/v1/audio/speech', (route) => {
+  await page.route('**/v1/audio/speech', async (route) => {
     const body = route.request().postDataJSON();
     expect(body.cast).toEqual(['Mia', 'Ben']);
     expect(body.input).toBe(material);
     audioCalls++;
-    return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(48000) });
+    if (audioCalls === 1) {
+      await waiting;
+      return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(48000) });
+    }
+    return route.fulfill({ contentType: 'application/octet-stream', body: recording(material) });
   });
   await page.goto('/');
   await page.getByRole('tab', { name: 'TOEIC', exact: true }).click();
   await page.getByRole('tab', { name: 'Part 2', exact: true }).click();
   await expect(page.getByRole('radio')).toHaveCount(3);
   await page.getByRole('button', { name: 'Tạo bài mới với AI' }).click();
+  await expect(page.getByText(/Đang chuẩn bị audio/)).toBeVisible();
+  await expect(page.getByText('Workplace questions', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  release();
+  await expect(page.getByText(/Bản đọc quá ngắn/)).toBeVisible();
+  await page.getByRole('button', { name: 'Tiếp tục chuẩn bị bài' }).click();
   await expect(page.getByText('Workplace questions')).toBeVisible();
   await expect(page.getByRole('radio')).toHaveCount(9);
   await page.getByRole('button', { name: 'Nghe bài', exact: true }).click();
-  await expect.poll(() => audioCalls).toBe(1);
+  await expect.poll(() => audioCalls).toBe(2);
+  const paperCode = (await page.getByText(/Mã đề TOEIC-P-/).innerText()).split('Mã đề ')[1];
+  await page.getByRole('radio', { name: 'A', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Kiểm tra đáp án' }).click();
+  await page.getByRole('button', { name: 'Làm lại đề này' }).click();
+  await expect(page.getByRole('button', { name: 'Kiểm tra đáp án' })).toBeDisabled();
+  await page.reload();
+  await page.getByRole('tab', { name: 'TOEIC', exact: true }).click();
+  await page.getByRole('button', { name: 'Đề đã lưu' }).click();
+  await page.getByRole('textbox', { name: 'Tìm mã đề hoặc tên bài' }).fill(paperCode);
+  await page.getByRole('button', { name: new RegExp(paperCode) }).click();
+  await expect(page.getByText('Workplace questions', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Nghe bài', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Tạm dừng bài nghe', exact: true })).toBeVisible();
+  expect([textCalls, audioCalls]).toEqual([1, 2]);
 });

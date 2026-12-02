@@ -1,4 +1,4 @@
-import { askGPTJSON } from '../services/openai';
+import { askGPTJSON, InvalidAIResponse } from '../services/openai';
 import {
   lessons,
   photos,
@@ -9,7 +9,7 @@ import {
   type Skill,
 } from '../data/practice';
 
-type Spec = {
+export type Spec = {
   lesson: Lesson;
   count: number;
   photo?: number;
@@ -67,7 +67,10 @@ export function makePlan(exam: Exam, mode: string) {
     if (mode === 'Speaking') {
       add('Part 1', 4);
       add('Part 2', 1);
-      add('Part 3', 4);
+      add('Part 3', 4, {
+        part: 'Part 3',
+        guide: 'Ask broader analytical questions linked to the supplied Part 2 cue card theme.',
+      });
     }
   } else if (mode.endsWith('L&R')) {
     const full = mode.startsWith('Full');
@@ -179,7 +182,7 @@ export async function generate(exam: Exam, spec: Spec, context = '') {
       count +
       ' questions. Give each gap prompt a single inline ___ at the missing word. Put directions and word limits in instruction and repeat the same instruction verbatim for all questions in that task group. Use group only for a short notes subsection heading. For paragraph matching, put the labels in each question’s options and letter the paragraphs in material. Kind must be ' +
       (choiceCount ? 'choice' : type) +
-      '. For listening material is the complete English transcript, clearly numbered if multiple stimuli. For reading material contains the whole passage. For speaking and writing supply all source data. For choices use actual option text as answer. Gaps use | between acceptable spellings. For spoken/essay return empty options, answer and explanation. For all objective items explain the evidence and distractors in Vietnamese. No answers in the prompts. Never reproduce a published test.',
+      '. For listening material is the complete English transcript, clearly numbered if multiple stimuli. For TOEIC Parts 3 and 4 include the three questions in spoken order after the conversation/talk. For reading material contains the whole passage. For speaking and writing supply all source data. For choices use actual option text as answer. In TOEIC Listening Parts 1 and 2 the options and answer are letters only. Gaps use | between acceptable spellings. For spoken/essay use empty options, an English model response in answer and Vietnamese guidance in explanation. For all objective items explain the evidence and distractors in Vietnamese. Check every key against the passage, recording or task, and check that only one choice fits. Each item must test a distinct detail. Keep solutions out of the visible materials. Never reproduce a published test.',
     JSON.stringify({
       part: spec.part ?? lesson.part,
       photograph: photo == null ? undefined : photos[photo].description,
@@ -187,6 +190,19 @@ export async function generate(exam: Exam, spec: Spec, context = '') {
     }),
   );
   if (
+    exam === 'TOEIC' &&
+    skill === 'Listening' &&
+    ['Part 1', 'Part 2'].includes(lesson.part) &&
+    typeof obj?.material === 'string' &&
+    Array.isArray(obj.questions)
+  ) {
+    if (!normalizeSpokenOptions(obj, choiceCount!))
+      throw new InvalidAIResponse(
+        'Bộ đề AI chưa khớp giữa lựa chọn, đáp án và bản đọc. Vui lòng thử lại.',
+      );
+  }
+  if (
+    !obj ||
     typeof obj.title !== 'string' ||
     typeof obj.material !== 'string' ||
     !obj.title.trim() ||
@@ -197,14 +213,109 @@ export async function generate(exam: Exam, spec: Spec, context = '') {
       (q) =>
         validQuestion(q, skill) &&
         (!choiceCount || (q.kind === 'choice' && q.options.length === choiceCount)) &&
-        (exam !== 'TOEIC' ||
-          !['Part 1', 'Part 2'].includes(lesson.part) ||
-          q.options.every((o, i) => o === String.fromCharCode(65 + i))) &&
         (exam !== 'TOEIC' || lesson.part !== 'Part 5' || /_{3,}/.test(q.prompt)),
-    )
+    ) ||
+    !validFormat(obj, exam, spec)
   )
-    throw Error('Bộ đề AI chưa đủ câu hoặc đáp án. Vui lòng thử lại.');
-  return { ...obj, part: spec.part ?? lesson.part, photo };
+    throw new InvalidAIResponse('Bộ đề AI chưa đủ câu hoặc đáp án. Vui lòng thử lại.');
+  return {
+    title: obj.title,
+    material: obj.material,
+    questions: obj.questions,
+    part: spec.part ?? lesson.part,
+    photo,
+  };
+}
+// Providers sometimes repeat the spoken alternatives in options. Only hide that text
+// when its letter, position and wording agree with the corresponding recording.
+function normalizeSpokenOptions(block: Block, count: number) {
+  const matches = [...block.material.matchAll(/(?:^|[\s:])\(?([A-D])(?:\)|[.:])(?=\s)/gm)];
+  if (matches.length !== count * block.questions.length) return false;
+  const plain = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  for (const [n, q] of block.questions.entries()) {
+    if (!Array.isArray(q?.options) || q.options.length !== count || typeof q.answer !== 'string')
+      return false;
+    const letters = Array.from({ length: count }, (_, i) => String.fromCharCode(65 + i));
+    let valid = true;
+    const texts = q.options.map((opt, i) => {
+      if (typeof opt !== 'string') {
+        valid = false;
+        return '';
+      }
+      const letter = letters[i],
+        token = matches[n * count + i];
+      if (token[1] !== letter) {
+        valid = false;
+        return '';
+      }
+      const label = /^\s*\(?([A-D])(?:\)|[.:])(?:\s|$)/.exec(opt);
+      if (label && label[1] !== letter) valid = false;
+      const text = plain(label ? opt.slice(label[0].length) : opt);
+      const spoken = plain(
+        block.material.slice(token.index! + token[0].length, matches[n * count + i + 1]?.index),
+      );
+      if (!spoken || (opt.trim() !== letter && (!text || !(spoken + ' ').startsWith(text + ' '))))
+        valid = false;
+      return text;
+    });
+    if (!valid) return false;
+    let idx = letters.indexOf(q.answer.trim().toUpperCase());
+    if (idx < 0) idx = q.options.findIndex((o) => plain(o) === plain(q.answer));
+    if (idx < 0) idx = texts.indexOf(plain(q.answer));
+    if (idx < 0) return false;
+    q.options = letters;
+    q.answer = letters[idx];
+  }
+  return true;
+}
+function validFormat(block: Block, exam: Exam, { lesson, count }: Spec) {
+  const { part, skill } = lesson;
+  if (exam === 'TOEIC' && part === 'Part 6')
+    return block.questions.every(
+      (q, i) =>
+        block.material.includes('[' + (i + 1) + ']') &&
+        typeof q?.prompt === 'string' &&
+        q.prompt.includes('[' + (i + 1) + ']'),
+    );
+  if (exam === 'TOEIC' && part === 'Part 5')
+    return new Set(block.questions.map((q) => normalize(q.prompt))).size === count;
+  if (exam !== 'IELTS') return true;
+  if (skill === 'Listening') {
+    if (count >= 10 && block.material.trim().split(/\s+/).length < 350) return false;
+    if (
+      ['Section 1', 'Section 3'].includes(part) &&
+      new Set(Array.from(block.material.matchAll(/^([A-Za-z][A-Za-z '-]{0,39}):/gm), (m) => m[1]))
+        .size < 2
+    )
+      return false;
+    if (part === 'Section 4')
+      return block.questions.every(
+        (q) =>
+          q?.kind === 'gap' &&
+          typeof q.answer === 'string' &&
+          q.answer.split('|').every((a) => a.trim().split(/\s+/).length === 1),
+      );
+  }
+  if (skill === 'Reading') {
+    if (block.material.trim().split(/\s+/).length < (count >= 10 ? 600 : 180)) return false;
+    if (!/(?:^|\n)\s*(?:Paragraph\s+)?\(?B(?:[).:\s]|$)/i.test(block.material)) return false;
+    if (
+      part === 'True / False / Not Given' &&
+      !block.questions.some(
+        (q) =>
+          Array.isArray(q?.options) &&
+          ['true', 'false', 'not given'].every((v) =>
+            q.options.some((o) => typeof o === 'string' && o.trim().toLowerCase() === v),
+          ),
+      )
+    )
+      return false;
+  }
+  return true;
 }
 function validQuestion(q: Question, skill: Skill) {
   if (
@@ -219,13 +330,20 @@ function validQuestion(q: Question, skill: Skill) {
     (q.instruction != null && typeof q.instruction !== 'string')
   )
     return false;
-  if (skill === 'Writing') return q.kind === 'essay';
-  if (skill === 'Speaking') return q.kind === 'spoken';
-  if (q.kind === 'gap') return !!q.answer.trim() && /_{3,}/.test(q.prompt);
+  if (!q.answer.trim() || !q.explanation.trim()) return false;
+  if (skill === 'Writing') return q.kind === 'essay' && !q.options.length;
+  if (skill === 'Speaking') return q.kind === 'spoken' && !q.options.length;
+  if (q.kind === 'gap')
+    return (
+      !q.options.length &&
+      q.answer.split('|').every((a) => a.trim()) &&
+      q.prompt.match(/_{3,}/g)?.length === 1
+    );
   return (
     q.kind === 'choice' &&
     q.options.length >= 2 &&
-    new Set(q.options).size === q.options.length &&
+    q.options.every((v) => v.trim()) &&
+    new Set(q.options.map(normalize)).size === q.options.length &&
     q.options.includes(q.answer)
   );
 }

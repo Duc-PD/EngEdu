@@ -169,18 +169,28 @@ async function generateGemini(model, system, parts, config, key, signal) {
   }
   if (!response.ok) throw fail(response.status);
   const result = await response.json();
-  return result.candidates?.[0]?.content?.parts || [];
+  const candidate = result.candidates?.[0];
+  if (config.responseModalities?.includes('AUDIO') && candidate?.finishReason !== 'STOP')
+    throw fail(502);
+  return candidate?.content?.parts || [];
 }
 function formatOutput(route, output) {
   if (route === '/audio/speech') {
-    const pcm = output.find((p) => p.inlineData?.data)?.inlineData;
+    const parts = output.filter((p) => !p.thought && p.inlineData).map((p) => p.inlineData);
     if (
-      !pcm ||
-      !/^audio\/(?:l16|pcm)\b/i.test(pcm.mimeType) ||
-      (/rate=/i.test(pcm.mimeType) && !/rate=24000\b/i.test(pcm.mimeType))
+      !parts.length ||
+      parts.some(
+        (p) =>
+          !p.data ||
+          !/^audio\/(?:l16|pcm)\b/i.test(p.mimeType) ||
+          (/rate=/i.test(p.mimeType) && !/rate=24000\b/i.test(p.mimeType)),
+      )
     )
       throw fail(502);
-    return ['application/octet-stream', Buffer.from(pcm.data, 'base64')];
+    return [
+      'application/octet-stream',
+      Buffer.concat(parts.map((p) => Buffer.from(p.data, 'base64'))),
+    ];
   }
   const text = output
     .filter((p) => !p.thought)

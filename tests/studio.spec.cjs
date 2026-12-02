@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { recording } = require('./listening-fixture.cjs');
 const ai = (body) => ({ json: { choices: [{ message: { content: JSON.stringify(body) } }] } });
 const grade = {
   score: 7,
@@ -128,8 +129,8 @@ test('An expired writing test locks, retries grading after reload and saves one 
               kind: 'essay',
               prompt: 'Write your response.',
               options: [],
-              answer: '',
-              explanation: '',
+              answer: 'The survey shows a shift toward public transport.',
+              explanation: 'Nêu xu hướng chính của số liệu.',
             },
           ],
         }),
@@ -162,6 +163,20 @@ test('An expired writing test locks, retries grading after reload and saves one 
   await expect(page.getByText('Nhận xét bài làm mẫu.')).toBeVisible();
   await page.getByRole('button', { name: 'Về phòng thi' }).click();
   await expect(page.getByRole('button', { name: /Writing · .*7\/9/ })).toHaveCount(1);
+  await page.getByRole('button', { name: /Writing · .*7\/9/ }).click();
+  await page.getByRole('button', { name: 'Xem đáp án và bài mẫu' }).click();
+  await expect(page.getByText(/Bài mẫu · The survey shows/)).toBeVisible();
+  const original = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('engedu:exams:v1:IELTS')).history[0],
+  );
+  await page.getByRole('button', { name: 'Làm lại đề này' }).click();
+  await expect(page.getByRole('textbox')).toHaveValue('');
+  const restarted = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('engedu:exams:v1:IELTS')),
+  );
+  expect(restarted.attempt.paperCode).toBe(original.paperCode);
+  expect(restarted.attempt.id).not.toBe(original.id);
+  expect(restarted.history).toHaveLength(1);
 });
 test('IELTS speaking enforces preparation and timed parts', async ({ page }) => {
   let lastTranscript = '';
@@ -185,8 +200,8 @@ test('IELTS speaking enforces preparation and timed parts', async ({ page }) => 
           kind: 'spoken',
           prompt: 'What did you learn?',
           options: [],
-          answer: '',
-          explanation: '',
+          answer: 'I learned how to cycle with my brother.',
+          explanation: 'Trả lời bằng một trải nghiệm riêng.',
         })),
       }),
     );
@@ -226,7 +241,20 @@ test('IELTS speaking enforces preparation and timed parts', async ({ page }) => 
 test('TOEIC Full-Format locks Listening at 45 minutes and persists the scaled result', async ({
   page,
 }) => {
-  let raw;
+  let raw,
+    audioCount = 0,
+    releaseAudio;
+  const lastAudio = new Promise((resolve) => {
+    releaseAudio = resolve;
+  });
+  await page.route('**/v1/audio/speech', async (route) => {
+    audioCount++;
+    if (audioCount === 34) await lastAudio;
+    return route.fulfill({
+      contentType: 'application/octet-stream',
+      body: recording(route.request().postDataJSON().input),
+    });
+  });
   await page.route('**/v1/chat/completions', async (r) => {
     const req = r.request().postDataJSON(),
       sys = req.messages[0].content,
@@ -238,13 +266,20 @@ test('TOEIC Full-Format locks Listening at 45 minutes and persists the scaled re
     }
     const count = Number(sys.match(/Exactly (\d+) questions/)[1]);
     const options = data.part === 'Part 2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+    const block = JSON.parse(data.context).block;
+    const source = Array.from({ length: count }, (_, i) =>
+      options.map((label) => label + '. ' + block + 'parcel' + i + label).join(' '),
+    ).join('\n');
     await r.fulfill(
       ai({
         title: 'Mock ' + data.part,
-        material: 'Test source material.',
+        material: data.part === 'Part 6' ? 'Message ' + block + ' [1] [2] [3] [4]' : source,
         questions: Array.from({ length: count }, (_, i) => ({
           kind: 'choice',
-          prompt: data.part === 'Part 5' ? 'The meeting ___ at nine.' : 'Pick option ' + i,
+          prompt:
+            data.part === 'Part 5'
+              ? 'Team ' + block + ' ___ in room ' + i + '.'
+              : 'Pick option [' + (i + 1) + '] for case ' + block,
           options,
           answer: 'A',
           explanation: 'A là đáp án.',
@@ -258,7 +293,17 @@ test('TOEIC Full-Format locks Listening at 45 minutes and persists the scaled re
   await page.getByRole('tab', { name: 'Full-Format L&R' }).click();
   await page.clock.install();
   await page.getByRole('button', { name: 'Tạo đề và bắt đầu' }).click();
+  await expect.poll(() => audioCount, { timeout: 30000 }).toBe(34);
+  await expect(page.getByRole('button', { name: 'Nộp bài', exact: true })).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => JSON.parse(localStorage.getItem('engedu:exams:v1:TOEIC'))?.attempt ?? null,
+    ),
+  ).toBeNull();
+  await page.clock.fastForward(60000);
+  releaseAudio();
   await expect(page.getByText('Mock Part 1')).toBeVisible({ timeout: 30000 });
+  expect(audioCount).toBe(34);
   await page.getByRole('radio', { name: 'A', exact: true }).first().click();
   await page.clock.fastForward(45 * 60000 + 100);
   await expect(page.getByText('Mock Part 5')).toBeVisible();

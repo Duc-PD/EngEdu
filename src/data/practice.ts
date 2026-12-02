@@ -11,6 +11,7 @@ export type Question = {
   explanation: string;
 };
 export type Block = {
+  audioRef?: string;
   part: string;
   title: string;
   material: string;

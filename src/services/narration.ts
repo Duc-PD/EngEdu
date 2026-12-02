@@ -43,6 +43,36 @@ function parts(text: string, cast: string[]) {
   return result;
 }
 
+export async function renderWave(
+  text: string,
+  language: string,
+  lesson: boolean,
+  signal: AbortSignal,
+): Promise<ArrayBuffer> {
+  const chunks: ArrayBuffer[] = [];
+  const cast = lesson
+    ? [...new Set(Array.from(text.matchAll(/^([A-Za-z][A-Za-z '-]{0,39}):/gm), (m) => m[1]))].slice(
+        0,
+        3,
+      )
+    : [];
+  for (const input of parts(text, cast)) {
+    const data = await synthesizeSpeech(input, language, lesson, signal, cast);
+    if (!data.byteLength || data.byteLength % 2) throw Error('Âm thanh chưa đầy đủ.');
+    if (
+      lesson &&
+      (data.byteLength < (48000 * input.trim().split(/\s+/).length) / 10 ||
+        !new Int16Array(data).some((sample) => Math.abs(sample) > 32))
+    ) {
+      throw Error('Bản đọc quá ngắn hoặc chỉ có khoảng lặng. Hãy thử tạo lại audio.');
+    }
+    if (chunks.length) chunks.push(new ArrayBuffer(12000));
+    chunks.push(data);
+  }
+  if (!chunks.length || signal.aborted) throw Error('Đã dừng phát.');
+  return wave(chunks);
+}
+
 export async function loadNarration(
   text: string,
   language: string,
@@ -54,20 +84,7 @@ export async function loadNarration(
   const key = JSON.stringify([text, language, lesson]);
   let audio = cache.get(key);
   if (!audio) {
-    const chunks: ArrayBuffer[] = [];
-    const cast = lesson
-      ? [
-          ...new Set(Array.from(text.matchAll(/^([A-Za-z][A-Za-z '-]{0,39}):/gm), (m) => m[1])),
-        ].slice(0, 3)
-      : [];
-    for (const input of parts(text, cast)) {
-      const data = await synthesizeSpeech(input, language, lesson, signal, cast);
-      if (!data.byteLength || data.byteLength % 2) throw Error('Âm thanh chưa đầy đủ.');
-      if (chunks.length) chunks.push(new ArrayBuffer(12000));
-      chunks.push(data);
-    }
-    if (!chunks.length || signal.aborted) throw Error('Đã dừng phát.');
-    audio = wave(chunks);
+    audio = await renderWave(text, language, lesson, signal);
     if (audio.byteLength <= limitBytes) {
       let used = audio.byteLength;
       for (const b of cache.values()) used += b.byteLength;
