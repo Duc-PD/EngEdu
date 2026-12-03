@@ -86,10 +86,16 @@ async function geminiRequest(route, body, contentType, key, signal) {
     if (route === '/audio/speech') {
       if (typeof data.input !== 'string' || !data.input.trim() || data.input.length > 4200)
         throw fail(400);
-      if (data.voiceProfile === 'echo-en-GB' && !data.cast?.length) {
-        const britishModel = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts';
-        if (/^gemini-3\.8-flash(?:-lite)?-tts$/.test(britishModel))
-          return britishChatSpeech(data.input, britishModel, key, signal);
+      const grammar = ['grammar-en-GB', 'grammar-en-US'].includes(data.voiceProfile);
+      if ((grammar || data.voiceProfile === 'echo-en-GB') && !data.cast?.length) {
+        const speechModel = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts';
+        if (/^gemini-3\.8-flash(?:-lite)?-tts$/.test(speechModel)) {
+          const voice = data.voiceProfile === 'grammar-en-US' ? 'Sulafat' : 'en-gb-assistant-1';
+          const style = grammar
+            ? String(data.instructions || 'Read the supplied English naturally.').slice(0, 1500)
+            : 'Relaxed, warm one-to-one conversation. Let contractions flow and ask the question with genuine curiosity.';
+          return singleVoiceSpeech(data.input, voice, style, speechModel, key, signal);
+        }
       }
       model = process.env.GEMINI_TTS_MODEL || 'gemini-3.1-flash-tts-preview';
       const cast = Array.isArray(data.cast)
@@ -115,7 +121,7 @@ async function geminiRequest(route, body, contentType, key, signal) {
             }
           : {
               voiceConfig: configFor(
-                !cast.length && data.voiceProfile === 'echo-en-GB'
+                !cast.length && (grammar || data.voiceProfile === 'echo-en-GB')
                   ? 'Sulafat'
                   : voices[Math.max(0, cast.indexOf(present[0]))],
               ),
@@ -155,7 +161,7 @@ async function geminiRequest(route, body, contentType, key, signal) {
   const output = await generateGemini(model, system, parts, config, key, signal);
   return formatOutput(route, output);
 }
-async function britishChatSpeech(text, model, key, signal) {
+async function singleVoiceSpeech(text, voice, style, model, key, signal) {
   const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
     method: 'POST',
     signal,
@@ -170,19 +176,13 @@ async function britishChatSpeech(text, model, key, signal) {
             {
               type: 'text',
               text,
-              annotations: [
-                {
-                  type: 'speech_metadata',
-                  style:
-                    'Relaxed, warm one-to-one conversation. Let contractions flow and ask the question with genuine curiosity.',
-                },
-              ],
+              annotations: [{ type: 'speech_metadata', style }],
             },
           ],
         },
       ],
       response_format: { type: 'audio' },
-      generation_config: { speech_config: [{ voice: 'en-gb-assistant-1' }] },
+      generation_config: { speech_config: [{ voice }] },
     }),
   });
   if (!response.ok) throw fail(response.status);

@@ -1,7 +1,53 @@
 const { test, expect } = require('@playwright/test');
+const { recording } = require('./listening-fixture.cjs');
 
 const tab = (page, name) => page.getByRole('tab', { name, exact: true });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
+
+test('Grammar reads the selected word sense, phrase and question in the chosen accent', async ({
+  page,
+}) => {
+  const requests = [];
+  await page.route('**/v1/audio/speech', (route) => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    return route.fulfill({ contentType: 'application/octet-stream', body: recording(body.input) });
+  });
+  await page.goto('/');
+  await tab(page, 'Grammar').click();
+  await tab(page, 'A2').click();
+  await page.getByRole('textbox', { name: 'Tìm từ', exact: true }).fill('record');
+  for (const pos of ['noun', 'verb']) {
+    await page.getByRole('button', { name: new RegExp('^record ' + pos + ' ') }).click();
+    await button(page, 'Nghe phát âm').click();
+    await expect(button(page, 'Dừng đọc')).toBeVisible();
+    expect(requests.at(-1)).toMatchObject({ input: 'record', voiceProfile: 'grammar-en-US' });
+    expect(requests.at(-1).instructions).toContain('as a ' + pos);
+    await button(page, 'Danh sách từ').click();
+  }
+  await tab(page, 'Ngữ pháp').click();
+  await button(page, 'Hiện tại đơn').click();
+  await button(page, 'Nghe câu nghi vấn').click();
+  await expect(button(page, 'Dừng đọc')).toBeVisible();
+  expect(requests.at(-1).input).toBe('Does your train leave at eight?');
+  await button(page, 'Dừng đọc').click();
+  await button(page, 'Nghe câu nghi vấn').click();
+  await expect(button(page, 'Dừng đọc')).toBeVisible();
+  expect(requests).toHaveLength(3);
+  await button(page, 'Cài đặt âm thanh').click();
+  await tab(page, 'Anh–Anh').click();
+  await button(page, 'Xong').click();
+  await button(page, 'Nghe câu nghi vấn').click();
+  await expect(button(page, 'Dừng đọc')).toBeVisible();
+  expect(requests.at(-1).voiceProfile).toBe('grammar-en-GB');
+  await tab(page, 'Cụm từ').click();
+  await page.getByRole('textbox', { name: 'Tìm cụm từ' }).fill('khoi sac');
+  const item = page.getByText('look up', { exact: true }).locator('..');
+  const example = await item.getByText(/The economy is looking up/).textContent();
+  await item.getByRole('button', { name: 'Nghe cụm từ' }).click();
+  await expect(button(page, 'Dừng đọc')).toBeVisible();
+  expect(requests.at(-1).input).toBe('look up. ' + example.slice(1, -1));
+});
 
 test('All twelve tenses explain questions, negatives, time clues and verb forms', async ({
   page,

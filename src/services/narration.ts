@@ -1,7 +1,7 @@
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { recordingFor } from '../data/recordings';
-import { synthesizeSpeech } from './openai';
+import { synthesizeSpeech, type NarrationStyle } from './openai';
 import { wave } from './wave';
 
 export type Narration = { source: number | string; release: () => void };
@@ -46,21 +46,21 @@ function parts(text: string, cast: string[]) {
 export async function renderWave(
   text: string,
   language: string,
-  lesson: boolean,
+  style: NarrationStyle,
   signal: AbortSignal,
 ): Promise<ArrayBuffer> {
   const chunks: ArrayBuffer[] = [];
-  const cast = lesson
-    ? [...new Set(Array.from(text.matchAll(/^([A-Za-z][A-Za-z '-]{0,39}):/gm), (m) => m[1]))].slice(
-        0,
-        3,
-      )
-    : [];
+  const cast =
+    style === 'listening'
+      ? [
+          ...new Set(Array.from(text.matchAll(/^([A-Za-z][A-Za-z '-]{0,39}):/gm), (m) => m[1])),
+        ].slice(0, 3)
+      : [];
   for (const input of parts(text, cast)) {
-    const data = await synthesizeSpeech(input, language, lesson, signal, cast);
+    const data = await synthesizeSpeech(input, language, style, signal, cast);
     if (!data.byteLength || data.byteLength % 2) throw Error('Âm thanh chưa đầy đủ.');
     if (
-      lesson &&
+      style === 'listening' &&
       (data.byteLength < (48000 * input.trim().split(/\s+/).length) / 10 ||
         !new Int16Array(data).some((sample) => Math.abs(sample) > 32))
     ) {
@@ -76,15 +76,15 @@ export async function renderWave(
 export async function loadNarration(
   text: string,
   language: string,
-  lesson: boolean,
+  style: NarrationStyle,
   signal: AbortSignal,
 ): Promise<Narration> {
-  const bundled = recordingFor(text, language);
+  const bundled = typeof style === 'string' && recordingFor(text, language);
   if (bundled) return { source: bundled, release: () => {} };
-  const key = JSON.stringify([text, language, lesson]);
+  const key = JSON.stringify([text, language, style]);
   let audio = cache.get(key);
   if (!audio) {
-    audio = await renderWave(text, language, lesson, signal);
+    audio = await renderWave(text, language, style, signal);
     if (audio.byteLength <= limitBytes) {
       let used = audio.byteLength;
       for (const b of cache.values()) used += b.byteLength;

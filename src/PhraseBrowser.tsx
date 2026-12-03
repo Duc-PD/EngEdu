@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { Search, Volume2 } from 'lucide-react-native';
+import { Search } from 'lucide-react-native';
+import { GrammarAudio } from './GrammarAudio';
 import { Btn, c, Field, s, Segments, T } from './ui';
 import {
   findPhrases,
@@ -12,15 +13,7 @@ import {
   type PhraseTheme,
 } from './data/phraseLibrary';
 
-function PhraseCard({
-  item,
-  query,
-  speak,
-}: {
-  item: Phrase;
-  query: string;
-  speak: (text: string) => void;
-}) {
+function PhraseCard({ item, query }: { item: Phrase; query: string }) {
   const [expanded, setExpanded] = useState(false);
   const match = item.senses.find((sense) => sense.search.includes(query)) ?? item.senses[0];
   const senses = expanded ? [match, ...item.senses.filter((sense) => sense !== match)] : [match];
@@ -44,11 +37,9 @@ function PhraseCard({
         </View>
       ))}
       <View style={s.wrap}>
-        <Btn
-          small
+        <GrammarAudio
           label="Nghe cụm từ"
-          icon={Volume2}
-          onPress={() => speak(item.term + '. ' + match.example)}
+          text={item.term + (/[.!?]$/.test(item.term) ? ' ' : '. ') + match.example}
         />
         {item.senses.length > 1 && (
           <Btn
@@ -65,11 +56,9 @@ export type PhraseFilter = { kind: KindFilter; theme: PhraseTheme; query: string
 export function PhraseBrowser({
   filter,
   setFilter,
-  speak,
 }: {
   filter: PhraseFilter;
   setFilter: (value: PhraseFilter) => void;
-  speak: (value: string) => void;
 }) {
   const { kind, theme, query, page } = filter;
   const results = useMemo(() => findPhrases(kind, theme, query), [kind, theme, query]);
@@ -132,12 +121,7 @@ export function PhraseBrowser({
         )}
       </View>
       {results.slice(page * pageSize, (page + 1) * pageSize).map((item) => (
-        <PhraseCard
-          key={item.kind + '|' + item.term}
-          item={item}
-          query={searchText(query)}
-          speak={speak}
-        />
+        <PhraseCard key={item.kind + '|' + item.term} item={item} query={searchText(query)} />
       ))}
       {!results.length && <T color={c.muted}>Không tìm thấy cụm từ trong bộ lọc này.</T>}
     </View>

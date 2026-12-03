@@ -7,15 +7,14 @@ import {
   ExternalLink,
   Search,
   Sparkles,
-  Volume2,
 } from 'lucide-react-native';
 import data from './data/oxford.json';
 import { grammarTopics } from './data/grammar';
 import { tenseDetails, type TenseDetails } from './data/tenses';
 import { PhraseBrowser, type PhraseFilter } from './PhraseBrowser';
-import { Btn, Busy, c, Field, Heading, Notice, s, Segments, T, useSettings } from './ui';
+import { GrammarAudio, SpokenExample } from './GrammarAudio';
+import { Btn, Busy, c, Field, Heading, Notice, s, Segments, T } from './ui';
 import { askGPTJSON, errorText } from './services/openai';
-import { say } from './services/voice';
 
 type Quiz = { prompt: string; options: string[]; answer: number; explanation: string };
 type Revision = { examples: string[]; questions: Quiz[] };
@@ -83,7 +82,7 @@ function AIReview({
       {busy && <Busy />}
       <Notice message={error} />
       {result?.examples.map((ex, i) => (
-        <T key={i}>“{ex}”</T>
+        <SpokenExample key={i} text={ex} label={'Nghe câu ví dụ ' + (i + 1)} />
       ))}
       {result?.questions.map((q, i) => (
         <View key={i} style={[s.card, { borderRadius: 13, padding: 14 }]}>
@@ -129,18 +128,14 @@ function TenseLesson({ topic, details }: { topic: string[]; details: TenseDetail
               {label}
             </T>
             <T weight="medium">{formula}</T>
-            <T selectable size={14}>
-              {example}
-            </T>
+            <SpokenExample text={example} label={'Nghe câu ' + label.toLowerCase()} />
           </View>
         ))}
         <View>
           <T color={c.teal} weight="strong" size={13}>
             Câu hỏi có từ để hỏi
           </T>
-          <T selectable size={14}>
-            {details.wh}
-          </T>
+          <SpokenExample text={details.wh} label="Nghe câu hỏi có từ để hỏi" />
         </View>
       </View>
       <T size={12} color={c.muted}>
@@ -179,8 +174,6 @@ export default function Grammar() {
   });
   const topic = unit === null ? undefined : grammarTopics[unit];
   const tense = topic && tenseDetails[topic[0]];
-  const prefs = useSettings();
-  const speak = (value: string) => void say(value, prefs.rate, undefined, prefs.language);
   const found = useMemo(
     () =>
       data.filter(
@@ -208,14 +201,13 @@ export default function Grammar() {
             <T color={c.muted}>
               {selected[1]} · {selected[2]} · {selected[5]}
             </T>
-            <Btn
-              small
+            <GrammarAudio
               label="Nghe phát âm"
-              icon={Volume2}
-              onPress={() => speak(String(selected[0]))}
+              text={String(selected[0])}
+              partOfSpeech={String(selected[1])}
             />
             <T>{selected[6]}</T>
-            <T color={c.muted}>“{selected[7]}”</T>
+            <SpokenExample text={String(selected[7])} />
             <Btn
               small
               icon={ExternalLink}
@@ -343,7 +335,7 @@ export default function Grammar() {
                   </T>
                 </View>
                 <T>{topic[2]}</T>
-                <T color={c.muted}>“{topic[3]}”</T>
+                <SpokenExample text={topic[3]} />
               </>
             )}
             <AIReview
@@ -366,9 +358,7 @@ export default function Grammar() {
             />
           </View>
         ))}
-      {tab === 'Cụm từ' && (
-        <PhraseBrowser filter={phraseFilter} setFilter={setPhraseFilter} speak={speak} />
-      )}
+      {tab === 'Cụm từ' && <PhraseBrowser filter={phraseFilter} setFilter={setPhraseFilter} />}
     </View>
   );
 }

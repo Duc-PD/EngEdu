@@ -118,17 +118,17 @@ export default function Chat({ visible }: { visible: boolean }) {
   async function play(text: string) {
     const gen = generation.current;
     try {
-      await say(
-        text,
-        settings.rate,
-        () => {
+      await say(text, {
+        rate: settings.rate,
+        language: settings.language,
+        style: 'chat',
+        onEnd: () => {
           if (gen === generation.current) setState('idle');
         },
-        settings.language,
-        () => {
+        onStart: () => {
           if (gen === generation.current && visibleRef.current) setState('speaking');
         },
-      );
+      });
     } catch (e) {
       setState('idle');
       setError(errorText(e));

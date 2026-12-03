@@ -9,6 +9,7 @@ import {
 import * as Speech from 'expo-speech';
 import { Platform } from 'react-native';
 import { loadNarration } from './narration';
+import type { NarrationStyle } from './openai';
 
 let playback = 0;
 let endSpeech: (() => void) | undefined;
@@ -21,15 +22,24 @@ export async function stopSpeech() {
 
 export async function say(
   text: string,
-  rate = 1,
-  onEnd?: () => void,
-  language = 'en-US',
-  echoStarted?: () => void,
+  {
+    rate = 1,
+    language = 'en-US',
+    style,
+    onStart,
+    onEnd,
+    onError,
+  }: {
+    rate?: number;
+    language?: string;
+    style?: NarrationStyle;
+    onStart?: () => void;
+    onEnd?: () => void;
+    onError?: () => void;
+  } = {},
 ) {
   const stopping = stopSpeech(),
     id = playback;
-  await stopping;
-  if (playback !== id) return;
   const controller = new AbortController();
   let releaseAudio: (() => void) | undefined,
     player: ReturnType<typeof createAudioPlayer> | undefined;
@@ -65,6 +75,18 @@ export async function say(
     }
   };
   endSpeech = finish;
+  try {
+    await stopping;
+  } catch (error) {
+    finish();
+    throw error;
+  }
+  if (finished) return;
+  const failed = () => {
+    if (finished) return;
+    onError?.();
+    finish();
+  };
   let voice: string | undefined;
   const next = () => {
     if (playback !== id || index >= chunks.length) {
@@ -75,13 +97,17 @@ export async function say(
       language,
       rate,
       voice,
-      onStart: echoStarted,
+      onStart,
       onDone: next,
-      onError: finish,
+      onError: failed,
       onStopped: finish,
     });
   };
   const deviceVoice = async () => {
+    if (Platform.OS === 'web' && !globalThis.speechSynthesis) {
+      failed();
+      return;
+    }
     const voices = await Promise.race([
       Speech.getAvailableVoicesAsync().catch(() => []),
       new Promise<Speech.Voice[]>((resolve) => setTimeout(() => resolve([]), 450)),
@@ -93,13 +119,17 @@ export async function say(
           /natural|neural|premium|enhanced/i.test(v.name),
       ) *
         7;
-    if (echoStarted && language === 'en-GB') {
-      const britishQuality = (v: Speech.Voice) =>
+    if (typeof style === 'object' || (style === 'chat' && language === 'en-GB')) {
+      const quality = (v: Speech.Voice) =>
         Number(/natural|neural|premium/i.test(v.name + ' ' + v.identifier)) * 2 +
         Number(v.quality === Speech.VoiceQuality.Enhanced);
       voice = voices
-        .filter((v) => /^en[-_]GB(?:[-_]|$)/i.test(v.language))
-        .sort((a, b) => britishQuality(b) - britishQuality(a))[0]?.identifier;
+        .filter((v) =>
+          (v.language.replace(/_/g, '-').toLowerCase() + '-').startsWith(
+            language.toLowerCase() + '-',
+          ),
+        )
+        .sort((a, b) => quality(b) - quality(a))[0]?.identifier;
     } else {
       voice = voices
         .filter((v) => /^en\b/i.test(v.language.replace('_', '-')))
@@ -107,9 +137,9 @@ export async function say(
     }
     if (playback === id && !finished) next();
   };
-  if (echoStarted) {
+  if (style) {
     try {
-      const audio = await loadNarration(text, language, false, controller.signal);
+      const audio = await loadNarration(text, language, style, controller.signal);
       if (finished || playback !== id) {
         audio.release();
         return;
@@ -124,11 +154,11 @@ export async function say(
         if (finished) return;
         if (status.error) {
           clearPlayer();
-          void deviceVoice();
+          void deviceVoice().catch(failed);
           return;
         }
         if (status.didJustFinish) finish();
-        else if (status.playing) echoStarted();
+        else if (status.playing) onStart?.();
       });
       player.play();
       return;
@@ -137,7 +167,7 @@ export async function say(
       if (finished) return;
     }
   }
-  await deviceVoice();
+  await deviceVoice().catch(failed);
 }
 
 export function useRecorder() {

@@ -11,7 +11,7 @@ export async function prepareListeningTrack(
   const file = Platform.OS === 'web' ? null : new File(Paths.document, id + '.wav');
   if (file?.exists && file.size > 44) return file.uri;
   if (!file && (await webStore('readonly', (s) => s.getKey(id)))) return 'clip:' + id;
-  const audio = await renderWave(text, language, true, signal);
+  const audio = await renderWave(text, language, 'listening', signal);
   if (!file) {
     await webStore('readwrite', (s) => s.put(new Blob([audio], { type: 'audio/wav' }), id));
     return 'clip:' + id;

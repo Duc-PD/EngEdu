@@ -75,14 +75,13 @@ export default function ListeningPlayer({
     }
     setDevicePlaying(true);
     try {
-      await say(
-        text,
+      await say(text, {
         rate,
-        () => {
+        language: prefs.language,
+        onEnd: () => {
           if (mounted.current) setDevicePlaying(false);
         },
-        prefs.language,
-      );
+      });
     } catch (e) {
       if (mounted.current) {
         setDevicePlaying(false);
@@ -105,7 +104,12 @@ export default function ListeningPlayer({
     try {
       if (!sample && !clip.current) {
         controller.current = new AbortController();
-        const audio = await loadNarration(text, prefs.language, true, controller.current.signal);
+        const audio = await loadNarration(
+          text,
+          prefs.language,
+          'listening',
+          controller.current.signal,
+        );
         if (!mounted.current) {
           audio.release();
           return;

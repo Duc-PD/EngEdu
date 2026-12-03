@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { conversation } = require('../server/conversation.cjs');
 const { geminiRequest } = require('../server/ai.cjs');
 
-test('British chat selects its own Gemini voice and keeps the script intact', async (t) => {
+test('Chat and Grammar select the requested voice and keep delivery directions outside the script', async (t) => {
   const requests = [];
   const configured = process.env.GEMINI_TTS_MODEL;
   delete process.env.GEMINI_TTS_MODEL;
@@ -55,6 +55,24 @@ test('British chat selects its own Gemini voice and keeps the script intact', as
     'Kore',
   );
   assert.ok(requests[1].contents[0].parts[0].text.endsWith(script));
+  const instructions = 'Say the headword once as a verb.';
+  for (const [profile, voice] of [
+    ['grammar-en-GB', 'en-gb-assistant-1'],
+    ['grammar-en-US', 'Sulafat'],
+  ]) {
+    const [, samples] = await geminiRequest(
+      '/audio/speech',
+      Buffer.from(JSON.stringify({ input: 'record', voiceProfile: profile, instructions })),
+      'application/json',
+      'test',
+    );
+    assert.deepEqual([...samples], [1, 2]);
+    const last = requests.at(-1);
+    const content = last.input[0].content[0];
+    assert.equal(content.text, 'record');
+    assert.equal(content.annotations[0].style, instructions);
+    assert.equal(last.generation_config.speech_config[0].voice, voice);
+  }
   wave.writeUInt32LE(16000, 24);
   await assert.rejects(
     geminiRequest(
