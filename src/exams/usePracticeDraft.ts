@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useUserStorage } from '../services/account';
 
 type Draft = { context: string; answers: Record<string, string>; clips: Record<string, string> };
 const empty = (): Draft => ({ context: '', answers: {}, clips: {} });
 export function usePracticeDraft(id?: string) {
+  const storage = useUserStorage();
   const [loadedId, setLoadedId] = useState<string>();
   const [draft, setDraft] = useState<Draft>(empty);
   const [error, setError] = useState('');
@@ -19,7 +20,7 @@ export function usePracticeDraft(id?: string) {
       let initial = empty();
       try {
         await pending.current;
-        const data = JSON.parse((await AsyncStorage.getItem(key)) || '{}');
+        const data = JSON.parse((await storage.getItem(key)) || '{}');
         if (
           data &&
           typeof data.context === 'string' &&
@@ -58,7 +59,7 @@ export function usePracticeDraft(id?: string) {
     const next = { ...current.current, ...changes };
     current.current = next;
     setDraft(next);
-    const write = pending.current.then(() => AsyncStorage.setItem(key, JSON.stringify(next)));
+    const write = pending.current.then(() => storage.setItem(key, JSON.stringify(next)));
     pending.current = write.catch(() => setError('Chưa lưu được bài làm trên thiết bị.'));
     return write.then(
       () => true,

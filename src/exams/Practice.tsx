@@ -13,8 +13,10 @@ import { Exercise, Result } from './Exercise';
 import Published, { PublicationDocument } from './Published';
 import { publishedTasks } from '../data/publishedProductive';
 import { usePracticeDraft } from './usePracticeDraft';
+import { useUserStorage } from '../services/account';
 
 export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) {
+  const storage = useUserStorage();
   const options = lessons[exam].filter((l) => l.skill === skill);
   const { language } = useSettings();
   const [paper, setPaper] = useState<Paper | null>(null),
@@ -96,8 +98,8 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
                   : part === 'Part 6'
                     ? 4
                     : 3;
-            await fillPaper(work.paper, [{ lesson, count }], progress, controller.signal);
-            await savePaper(work.paper);
+            await fillPaper(storage, work.paper, [{ lesson, count }], progress, controller.signal);
+            await savePaper(storage, work.paper);
             work.saved = true;
             if (live.current) bump((n) => n + 1);
           }

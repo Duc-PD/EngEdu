@@ -1,14 +1,6 @@
-import { NativeModules, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { prepareChatAudio } from './chatAudio';
-
-function endpoint() {
-  if (process.env.EXPO_PUBLIC_ENGEDU_AI_URL)
-    return process.env.EXPO_PUBLIC_ENGEDU_AI_URL.replace(/\/$/, '');
-  if (Platform.OS === 'web') return '/engedu-api/v1';
-  const script = NativeModules.SourceCode?.scriptURL;
-  if (script && /^https?:\/\//.test(script)) return new URL(script).origin + '/engedu-api/v1';
-  throw Error('Bản cài này cần địa chỉ máy chủ AI trong EXPO_PUBLIC_ENGEDU_AI_URL.');
-}
+import { authHeaders, endpoint, sessionExpired } from './account';
 
 export class AIRateLimit extends Error {}
 
@@ -21,13 +13,27 @@ async function request(path: string, body: string | FormData, signal?: AbortSign
   try {
     const response = await fetch(endpoint() + path, {
       method: 'POST',
+      credentials: 'include',
       signal: controller.signal,
       body,
       headers: {
+        ...authHeaders(),
         ...(typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}),
       },
     });
     if (!response.ok) {
+      if (
+        response.status === 401 &&
+        (
+          await response
+            .clone()
+            .json()
+            .catch(() => ({}))
+        ).error === 'login_required'
+      ) {
+        sessionExpired();
+        throw Error('Phiên học đã hết hạn. Hãy đăng nhập lại bằng Google.');
+      }
       if (response.status === 429) {
         const { kind } = (await response.json().catch(() => ({}))) ?? {};
         const seconds = Number(response.headers.get('Retry-After'));
@@ -47,7 +53,7 @@ async function request(path: string, body: string | FormData, signal?: AbortSign
       const messages: Record<number, string> = {
         401: 'Dịch vụ AI từ chối khóa trên máy chủ.',
         403: 'Thiết bị hoặc khóa chưa được cấp quyền dùng dịch vụ AI.',
-        424: 'Máy chủ cần cấu hình khóa Gemini hoặc OpenAI.',
+        424: 'Mở Cài đặt âm thanh rồi chọn Kết nối Gemini để sử dụng AI.',
         503: 'Dịch vụ AI tạm thời quá tải. Hãy thử lại sau ít phút.',
         413: 'Bản ghi quá dài. Hãy ghi một đoạn ngắn hơn.',
       };

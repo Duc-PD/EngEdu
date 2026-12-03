@@ -4,6 +4,9 @@ dist/
 .env
 .env.local
 .engedu-key.dpapi
+.engedu-openrouter.dpapi
+.engedu-auth/
+client_secret_*.json
 *.tsbuildinfo
 *.log
 test-results/

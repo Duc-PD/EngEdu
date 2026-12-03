@@ -1,6 +1,5 @@
-const { execFileSync } = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
+const { createHash } = require('node:crypto');
+const { auth, session, origin } = require('./google-auth.cjs');
 const os = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
 const { conversation } = require('./conversation.cjs');
@@ -14,28 +13,8 @@ const routes = new Set([
   '/audio/transcriptions',
 ]);
 const voices = ['Kore', 'Puck', 'Aoede'];
-let savedKey;
-function geminiKey() {
-  if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY;
-  if (savedKey) return savedKey;
-  const file = path.join(__dirname, '../.engedu-key.dpapi');
-  if (process.platform !== 'win32' || !fs.existsSync(file)) return '';
-  savedKey = execFileSync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Security; $hex=[Console]::In.ReadToEnd().Trim(); $cipher=New-Object byte[] ($hex.Length/2); for($i=0;$i -lt $cipher.Length;$i++){$cipher[$i]=[Convert]::ToByte($hex.Substring(2*$i,2),16)}; $bytes=[Security.Cryptography.ProtectedData]::Unprotect($cipher,$null,'CurrentUser'); [Text.Encoding]::Unicode.GetString($bytes)",
-    ],
-    {
-      input: fs.readFileSync(file),
-      encoding: 'utf8',
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'ignore'],
-    },
-  ).trim();
-  return savedKey;
+function quotaScope(model, key) {
+  return model + ':' + createHash('sha256').update(key).digest('hex');
 }
 function fail(status) {
   return Object.assign(new Error('AI request failed'), { status });
@@ -164,7 +143,7 @@ async function geminiRequest(route, body, contentType, key, signal) {
 }
 async function singleVoiceSpeech(text, voice, style, model, key, signal) {
   const response = await withRateLimit(
-    model,
+    quotaScope(model, key),
     () =>
       fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
@@ -252,11 +231,11 @@ async function generateGemini(model, system, parts, config, key, signal) {
         }),
       },
     );
-  let response = await withRateLimit(model, generate, signal);
+  let response = await withRateLimit(quotaScope(model, key), generate, signal);
   if (response.status === 503) {
     await response.body?.cancel();
     await delay(1500, undefined, { signal });
-    response = await withRateLimit(model, generate, signal);
+    response = await withRateLimit(quotaScope(model, key), generate, signal);
   }
   if (!response.ok) throw fail(response.status);
   const result = await response.json();
@@ -296,6 +275,12 @@ function formatOutput(route, output) {
   ];
 }
 function allowed(req) {
+  if (
+    process.env.ENGEDU_PUBLIC_ORIGIN &&
+    origin().startsWith('https://') &&
+    req.headers.host === new URL(origin()).host
+  )
+    return !req.headers.origin || req.headers.origin === origin();
   const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   const local = ['127.0.0.1', '::1', 'localhost'];
   const addresses = Object.values(os.networkInterfaces())
@@ -319,10 +304,19 @@ async function middleware(req, res, next) {
   const timer = setTimeout(close, 115000);
   try {
     if (!allowed(req)) throw fail(403);
+    if (req.method === 'POST' && req.headers['sec-fetch-site'] === 'cross-site') throw fail(403);
+    if (route.startsWith('/auth/')) {
+      await auth(req, res, route);
+      return;
+    }
     if (req.method !== 'POST' || !routes.has(route)) throw fail(404);
-    const key = geminiKey();
-    const openai = process.env.OPENAI_API_KEY || process.env.EXPO_PUBLIC_OPENAI_API_KEY;
-    if (!key && !openai) throw fail(424);
+    const account = session(req);
+    if (!account || req.headers['x-engedu-user'] !== account.sub) {
+      reply(res, 401, jsonType, JSON.stringify({ error: 'login_required' }));
+      return;
+    }
+    const key = account.key;
+    if (!key) throw fail(424);
     const contentType = req.headers['content-type'] || '';
     const upload =
       route === '/audio/transcriptions' ||
@@ -335,38 +329,14 @@ async function middleware(req, res, next) {
         body,
         contentType,
         key,
-        openai,
+        null,
         controller.signal,
         generateGemini,
       );
       reply(res, 200, jsonType, JSON.stringify(turn));
-    } else if (key) {
+    } else {
       const [type, result] = await geminiRequest(route, body, contentType, key, controller.signal);
       reply(res, 200, type, result);
-    } else {
-      let payload = body;
-      if (route === '/audio/speech') {
-        const { cast, voiceProfile, ...speech } = JSON.parse(body);
-        payload = JSON.stringify(speech);
-      }
-      const r = await withRateLimit(
-        'openai' + route,
-        () =>
-          fetch('https://api.openai.com/v1' + route, {
-            method: 'POST',
-            signal: controller.signal,
-            headers: { Authorization: 'Bearer ' + openai, 'Content-Type': contentType },
-            body: payload,
-          }),
-        controller.signal,
-      );
-      if (!r.ok) throw fail(r.status);
-      reply(
-        res,
-        200,
-        r.headers.get('content-type') || jsonType,
-        Buffer.from(await r.arrayBuffer()),
-      );
     }
   } catch (e) {
     if (!res.destroyed && !res.headersSent) {
@@ -377,7 +347,10 @@ async function middleware(req, res, next) {
         jsonType,
         e.status === 429
           ? JSON.stringify({ error: 'rate_limit', kind: e.kind ?? 'rate' })
-          : '{"error":"ai_request_failed"}',
+          : JSON.stringify({
+              error: 'ai_request_failed',
+              ...(route.startsWith('/auth/') && e.status && { message: e.message }),
+            }),
       );
     }
   } finally {
@@ -385,4 +358,4 @@ async function middleware(req, res, next) {
     res.off('close', close);
   }
 }
-module.exports = { middleware, geminiRequest, geminiKey };
+module.exports = { middleware, geminiRequest };

@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { UserStorage } from '../services/account';
 import { lessons, photos, type Exam, type Block } from '../data/practice';
 import { prepareListeningTrack } from '../services/examAudio';
 import { InvalidAIResponse } from '../services/openai';
@@ -14,8 +14,8 @@ export type Paper = {
   blocks: Block[];
 };
 const prefix = 'engedu:paper:v1:';
-export async function readPaper(code: string): Promise<Paper | null> {
-  const raw = await AsyncStorage.getItem(prefix + code);
+export async function readPaper(storage: UserStorage, code: string): Promise<Paper | null> {
+  const raw = await storage.getItem(prefix + code);
   return raw ? (JSON.parse(raw) as Paper) : null;
 }
 export function newId() {
@@ -36,10 +36,10 @@ export function draftPaper(exam: Exam, kind: Paper['kind'], mode: string, langua
     blocks: [],
   };
 }
-export async function listPapers(exam: Exam): Promise<Paper[]> {
-  const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(prefix + exam + '-'));
+export async function listPapers(storage: UserStorage, exam: Exam): Promise<Paper[]> {
+  const keys = (await storage.getAllKeys()).filter((k) => k.startsWith(prefix + exam + '-'));
   if (!keys.length) return [];
-  return (await AsyncStorage.multiGet(keys))
+  return (await storage.multiGet(keys))
     .flatMap(([, raw]) => (raw ? [JSON.parse(raw) as Paper] : []))
     .sort((a, b) => b.created - a.created);
 }
@@ -99,13 +99,14 @@ function olderBlocks(exam: Exam, archive: Paper[]) {
   return [...archive.flatMap((p) => p.blocks), ...lessons[exam].map((l) => l.sample)];
 }
 export async function fillPaper(
+  storage: UserStorage,
   paper: Paper,
   specs: Spec[],
   progress: (value: string) => void,
   signal: AbortSignal,
   checkpoint?: (paper: Paper) => void,
 ) {
-  const previous = olderBlocks(paper.exam, await listPapers(paper.exam));
+  const previous = olderBlocks(paper.exam, await listPapers(storage, paper.exam));
   while (paper.blocks.length < specs.length) {
     if (signal.aborted) throw Error('Đã dừng tạo đề.');
     const i = paper.blocks.length,
@@ -161,9 +162,9 @@ export async function fillPaper(
   }
 }
 let saving: Promise<unknown> = Promise.resolve();
-export async function savePaper(paper: Paper) {
+export async function savePaper(storage: UserStorage, paper: Paper) {
   async function persist() {
-    const archived = await listPapers(paper.exam);
+    const archived = await listPapers(storage, paper.exam);
     if (archived.some((p) => p.code === paper.code))
       throw Error('Mã đề đã tồn tại. Hãy tạo lại đề.');
     const prior = archived.flatMap((p) => p.blocks);
@@ -172,7 +173,7 @@ export async function savePaper(paper: Paper) {
       paper.blocks.splice(clash);
       throw Error('Một đề vừa lưu có nội dung trùng. Chọn tiếp tục để tạo lại phần này.');
     }
-    await AsyncStorage.setItem(prefix + paper.code, JSON.stringify(paper));
+    await storage.setItem(prefix + paper.code, JSON.stringify(paper));
   }
   const write = () =>
     typeof navigator !== 'undefined' && navigator.locks

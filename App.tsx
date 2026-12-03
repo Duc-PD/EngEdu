@@ -11,7 +11,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { GoogleAccount } from './src/GoogleAccount';
+import { useUserStorage } from './src/services/account';
 import { useFonts } from 'expo-font';
 import { DMSans_400Regular } from '@expo-google-fonts/dm-sans/400Regular';
 import { DMSans_500Medium } from '@expo-google-fonts/dm-sans/500Medium';
@@ -49,18 +50,37 @@ const examTabs: Record<Exam, readonly (Skill | 'Kiểm tra')[]> = {
   TOEIC: ['Listening', 'Reading', 'Speaking', 'Writing', 'Kiểm tra'],
 };
 export default function App() {
-  return (
-    <SafeAreaProvider>
-      <Studio />
-    </SafeAreaProvider>
-  );
-}
-function Studio() {
   const [loaded, fontError] = useFonts({
     DMRegular: DMSans_400Regular,
     DMMedium: DMSans_500Medium,
     DMBold: DMSans_700Bold,
   });
+  return (
+    <SafeAreaProvider>
+      {loaded || fontError ? (
+        <GoogleAccount>
+          {(email, logout, connect) => <Studio email={email} logout={logout} connect={connect} />}
+        </GoogleAccount>
+      ) : (
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <Logo size={52} />
+        </SafeAreaView>
+      )}
+    </SafeAreaProvider>
+  );
+}
+function Studio({
+  email,
+  logout,
+  connect,
+}: {
+  email: string;
+  logout: () => void;
+  connect?: () => void;
+}) {
+  const storage = useUserStorage();
   const [tab, setTab] = useState<Tab>('Chat'),
     [settings, setSettings] = useState(false),
     [prefs, setPrefs] = useState(defaultPrefs);
@@ -74,7 +94,8 @@ function Studio() {
     { width } = useWindowDimensions(),
     wide = width >= 810;
   useEffect(() => {
-    AsyncStorage.getItem('engedu:voice')
+    storage
+      .getItem('engedu:voice')
       .then((v) => {
         if (v) {
           const x = JSON.parse(v);
@@ -91,8 +112,7 @@ function Studio() {
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (prefsReady)
-      void AsyncStorage.setItem('engedu:voice', JSON.stringify(prefs)).catch(() => {});
+    if (prefsReady) void storage.setItem('engedu:voice', JSON.stringify(prefs)).catch(() => {});
   }, [prefs, prefsReady]);
   function navigate(v: Tab) {
     if (v === tab) return;
@@ -101,14 +121,6 @@ function Studio() {
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
   const exam = tab === 'IELTS' || tab === 'TOEIC' ? tab : null;
-  if (!loaded && !fontError)
-    return (
-      <SafeAreaView
-        style={{ flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' }}
-      >
-        <Logo size={52} />
-      </SafeAreaView>
-    );
   return (
     <Settings.Provider value={prefs}>
       <SafeAreaView style={{ flex: 1, backgroundColor: 'white' }}>
@@ -316,6 +328,11 @@ function Studio() {
                 />
               </View>
               <Btn label="Xong" variant="main" icon={Volume2} onPress={() => setSettings(false)} />
+              <T size={13} color={c.muted}>
+                {email}
+              </T>
+              {connect && <Btn small label="Kết nối Gemini" onPress={connect} />}
+              <Btn small label="Đăng xuất" onPress={logout} />
             </View>
           </View>
         </Modal>

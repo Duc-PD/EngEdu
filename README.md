@@ -5,11 +5,15 @@
 ## Chạy ứng dụng
 
 1. Cài các gói bằng `npm ci` nếu đây là bản sao mới của dự án.
-2. Trên máy Windows đã cấu hình, EngEdu đọc khóa Gemini từ `.engedu-key.dpapi`, được mã hóa cho tài khoản Windows hiện tại. Trên máy mới, đặt `GEMINI_API_KEY` trong `.env.local` hoặc biến môi trường máy chủ. Ứng dụng cũng hỗ trợ `OPENAI_API_KEY` khi dùng nhà cung cấp OpenAI.
-3. Chạy `npm start`, rồi mở bằng Expo Go tương thích SDK 58 hoặc development build. Trên máy tính, dùng `npm run web`.
-4. Sau khi thay khóa, khởi động lại Expo. Trình duyệt cần localhost hoặc HTTPS và quyền dùng micro.
+2. Trong Google Auth Platform của EngEdu, tạo OAuth client loại **Web application**. Đăng ký chính xác URI chuyển hướng `http://127.0.0.1:8082/engedu-api/v1/auth/callback`. Tải JSON của client vào `.engedu-auth/google-client.json`, hoặc đặt `GOOGLE_OAUTH_CLIENT_ID` và `GOOGLE_OAUTH_CLIENT_SECRET` trong môi trường máy chủ. Chọn đối tượng sử dụng phù hợp và thêm tài khoản thử nghiệm khi ứng dụng OAuth còn ở chế độ Testing. [Google OAuth cho máy chủ web](https://developers.google.com/identity/protocols/oauth2/web-server)
+3. Chạy `npx expo start --localhost --port 8082`, sau đó mở `http://127.0.0.1:8082`. Để dùng trên điện thoại hoặc tên miền riêng, đặt `ENGEDU_PUBLIC_ORIGIN` thành địa chỉ HTTPS của máy chủ mà cả điện thoại và trình duyệt truy cập được, rồi đăng ký URI chuyển hướng cùng tên miền. Ứng dụng điện thoại mở Google bằng trình duyệt hệ thống và nhận mã xác nhận dùng một lần. Bản cài độc lập sử dụng `EXPO_PUBLIC_ENGEDU_AI_URL` trỏ tới `/engedu-api/v1` trên máy chủ này.
+4. Người học đăng nhập Google, đồng ý cấp quyền Google Cloud và chọn dự án của mình. EngEdu bật API Keys API và Generative Language API khi cần, sau đó tạo hoặc dùng lại khóa dành cho tài khoản đó, giới hạn vào Gemini. Học viên cần quyền quản lý khóa và quyền bật các dịch vụ còn thiếu. Google có thể yêu cầu xác minh dự án để dùng gói miễn phí. Chức năng liệt kê dự án sử dụng Cloud Resource Manager API, và người học cũng có thể nhập số dự án. [Quyền quản lý API Keys](https://docs.cloud.google.com/api-keys/docs/create-manage-api-keys) · [Dự án Gemini](https://ai.google.dev/gemini-api/docs/api-key)
 
-Metro phục vụ API ở `/engedu-api/v1` và tài liệu ở `/engedu-material/`. Web dùng cùng địa chỉ với ứng dụng. Khi thử trên điện thoại cùng mạng, đặt `ENGEDU_DEVICE_IP` bằng IP của điện thoại và chạy Expo ở chế độ LAN. Bản cài độc lập có thể trỏ `EXPO_PUBLIC_ENGEDU_AI_URL` đến API của máy chủ đã triển khai có kiểm soát truy cập. Bản xuất tĩnh cần một máy chủ phục vụ cả hai đường dẫn. Khóa riêng chỉ được đọc ở phía máy chủ.
+Máy chủ lưu số dự án cho từng tài khoản trong `.engedu-auth/projects`. Khóa Gemini được giữ trong bộ nhớ máy chủ trong phiên học. Khi đăng xuất hoặc máy chủ khởi động lại, học viên đăng nhập lại để lấy đúng khóa trong dự án đã chọn. Dữ liệu bài làm mới được phân theo tài khoản trên thiết bị. Khi triển khai cho người dùng bên ngoài, cấu hình màn hình xin quyền và hoàn tất các bước xác minh OAuth mà Google yêu cầu cho phạm vi `cloud-platform`. [Xác minh ứng dụng OAuth](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification)
+
+Sau khi đăng nhập, học viên có thể chọn **Vào học trước** để làm bài có sẵn. Khi cần dùng AI, mở **Cài đặt âm thanh → Kết nối Gemini**. Các bài lưu trước khi ứng dụng có tài khoản vẫn ở bộ nhớ cũ trên thiết bị và chưa được gán cho học viên nào.
+
+Metro phục vụ API ở `/engedu-api/v1` và tài liệu ở `/engedu-material/`. Web dùng cùng địa chỉ với ứng dụng. Khi thử trên điện thoại cùng mạng, đặt `ENGEDU_DEVICE_IP` bằng IP của điện thoại và chạy Expo ở chế độ LAN, đồng thời dùng máy chủ HTTPS cho luồng đăng nhập Google. Bản xuất tĩnh cần một máy chủ phục vụ cả hai đường dẫn. Khi triển khai, lưu thư mục `ENGEDU_AUTH_DIR` trên ổ đĩa riêng của máy chủ, bên ngoài thư mục phục vụ tệp công khai.
 
 ## Các chế độ học
 

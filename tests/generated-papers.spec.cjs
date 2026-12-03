@@ -125,7 +125,7 @@ test('An IELTS Listening test resumes missing tracks after reload and starts wit
   await page.getByRole('button', { name: /^IELTS-T-/ }).click();
   await expect(page.getByText('Listening set 1', { exact: true })).toBeVisible({ timeout: 30000 });
   const attempt = await page.evaluate(
-    () => JSON.parse(localStorage.getItem('engedu:exams:v1:IELTS')).attempt,
+    () => JSON.parse(localStorage.getItem('user:test-student:engedu:exams:v1:IELTS')).attempt,
   );
   expect(attempt.blocks).toHaveLength(4);
   expect(attempt.blocks.every((b) => b.audioRef && b.questions.length === 10)).toBe(true);

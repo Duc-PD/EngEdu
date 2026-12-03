@@ -13,7 +13,7 @@ const grade = {
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
-      'engedu:voice',
+      'user:test-student:engedu:voice',
       JSON.stringify({ autoSpeak: false, rate: 1, language: 'en-US' }),
     ),
   );
@@ -167,12 +167,12 @@ test('An expired writing test locks, retries grading after reload and saves one 
   await page.getByRole('button', { name: 'Xem đáp án và bài mẫu' }).click();
   await expect(page.getByText(/Bài mẫu · The survey shows/)).toBeVisible();
   const original = await page.evaluate(
-    () => JSON.parse(localStorage.getItem('engedu:exams:v1:IELTS')).history[0],
+    () => JSON.parse(localStorage.getItem('user:test-student:engedu:exams:v1:IELTS')).history[0],
   );
   await page.getByRole('button', { name: 'Làm lại đề này' }).click();
   await expect(page.getByRole('textbox')).toHaveValue('');
   const restarted = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem('engedu:exams:v1:IELTS')),
+    JSON.parse(localStorage.getItem('user:test-student:engedu:exams:v1:IELTS')),
   );
   expect(restarted.attempt.paperCode).toBe(original.paperCode);
   expect(restarted.attempt.id).not.toBe(original.id);
@@ -228,7 +228,7 @@ test('IELTS speaking enforces preparation and timed parts', async ({ page }) => 
     .poll(() =>
       page.evaluate(
         () =>
-          Object.keys(JSON.parse(localStorage.getItem('engedu:exams:v1:IELTS')).attempt.clips)
+          Object.keys(JSON.parse(localStorage.getItem('user:test-student:engedu:exams:v1:IELTS')).attempt.clips)
             .length,
       ),
     )
@@ -297,7 +297,7 @@ test('TOEIC Full-Format locks Listening at 45 minutes and persists the scaled re
   await expect(page.getByRole('button', { name: 'Nộp bài', exact: true })).toHaveCount(0);
   expect(
     await page.evaluate(
-      () => JSON.parse(localStorage.getItem('engedu:exams:v1:TOEIC'))?.attempt ?? null,
+      () => JSON.parse(localStorage.getItem('user:test-student:engedu:exams:v1:TOEIC'))?.attempt ?? null,
     ),
   ).toBeNull();
   await page.clock.fastForward(60000);

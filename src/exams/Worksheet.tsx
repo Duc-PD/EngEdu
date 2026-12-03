@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useUserStorage } from '../services/account';
 import { BookOpen, Check, Headphones, Highlighter, NotebookPen } from 'lucide-react-native';
 import { photos, type Block } from '../data/practice';
 import { Btn, c, Field, s, Segments, T } from '../ui';
@@ -50,6 +50,7 @@ export default function Worksheet({
   review = false,
   sessionId = 'practice',
 }: Props) {
+  const storage = useUserStorage();
   const { width, height } = useWindowDimensions(),
     wide = width >= 830;
   const [pane, setPane] = useState('Bài đọc'),
@@ -69,7 +70,8 @@ export default function Worksheet({
     'engedu:notes:' + sessionId + ':' + prefix + ':' + block.title + ':' + block.material.length;
   useEffect(() => {
     let live = true;
-    AsyncStorage.getItem(key)
+    storage
+      .getItem(key)
       .then((raw) => {
         if (live && raw) {
           const v = JSON.parse(raw);
@@ -85,7 +87,7 @@ export default function Worksheet({
     };
   }, [key]);
   useEffect(() => {
-    if (loaded) void AsyncStorage.setItem(key, JSON.stringify(annotation)).catch(() => {});
+    if (loaded) void storage.setItem(key, JSON.stringify(annotation)).catch(() => {});
   }, [annotation, key, loaded]);
   useEffect(() => {
     if (exam) return;

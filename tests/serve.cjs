@@ -33,6 +33,16 @@ const types = {
 http
   .createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/engedu-api/v1/auth/session') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+        JSON.stringify({
+          user: { id: 'test-student', email: 'student@example.test' },
+          ready: true,
+          project: '123456',
+        }),
+      );
+      return;
+    }
     const file = path.resolve(
       root,
       '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname),

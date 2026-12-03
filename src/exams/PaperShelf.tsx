@@ -4,6 +4,7 @@ import { Btn, c, Field, Notice, s, T } from '../ui';
 import type { Exam, Block } from '../data/practice';
 import { errorText } from '../services/openai';
 import { listPapers, type Paper } from './papers';
+import { useUserStorage } from '../services/account';
 
 export function PaperShelf({
   exam,
@@ -20,6 +21,7 @@ export function PaperShelf({
   disabled: boolean;
   version: number;
 }) {
+  const storage = useUserStorage();
   const [shown, show] = useState(false),
     [papers, setPapers] = useState<Paper[]>([]),
     [query, setQuery] = useState(''),
@@ -27,7 +29,7 @@ export function PaperShelf({
   useEffect(() => {
     let live = true;
     if (shown)
-      listPapers(exam)
+      listPapers(storage, exam)
         .then((all) => {
           if (live) {
             setPapers(all.filter((p) => p.kind === kind && p.mode === mode));

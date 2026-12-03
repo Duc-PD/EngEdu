@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Linking, NativeModules, Platform, TextInput, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useUserStorage } from '../services/account';
 import { ExternalLink } from 'lucide-react-native';
 import { Btn, c, Notice, s, Segments, T } from '../ui';
 import { files, publications, type Publication } from '../data/published';
@@ -20,13 +20,15 @@ function assetUrl(name: keyof typeof files) {
   return files[name];
 }
 function AnswerSheet({ id }: { id: string }) {
+  const storage = useUserStorage();
   const key = 'engedu:published:answers:' + id;
   const [answer, setAnswer] = useState('');
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    AsyncStorage.getItem(key)
+    storage
+      .getItem(key)
       .then((v) => {
         if (active && v) setAnswer(v);
       })
@@ -52,9 +54,9 @@ function AnswerSheet({ id }: { id: string }) {
         style={[s.field, { minHeight: 72 }]}
         onChangeText={(v) => {
           setAnswer(v);
-          void AsyncStorage.setItem(key, v).catch(() =>
-            setError('Chưa lưu được phiếu trả lời trên thiết bị.'),
-          );
+          void storage
+            .setItem(key, v)
+            .catch(() => setError('Chưa lưu được phiếu trả lời trên thiết bị.'));
         }}
       />
       <Notice message={error} />

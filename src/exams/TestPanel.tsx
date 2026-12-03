@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useUserStorage } from '../services/account';
 import {
   ArrowLeft,
   Check,
@@ -55,6 +55,7 @@ const clock = (ms: number) => {
 };
 
 export default function TestPanel({ exam, visible }: { exam: Exam; visible: boolean }) {
+  const storage = useUserStorage();
   const key = 'engedu:exams:v1:' + exam;
   const { language } = useSettings();
   const [pastPaper, setPastPaper] = useState<Paper | null>(null),
@@ -87,7 +88,7 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
     let live = true;
     setPastPaper(null);
     if (past?.paperCode)
-      readPaper(past.paperCode)
+      readPaper(storage, past.paperCode)
         .then((p) => {
           if (live) setPastPaper(p);
         })
@@ -105,14 +106,15 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
       setStore(next);
       writes.current = writes.current
         .catch(() => {})
-        .then(() => AsyncStorage.setItem(key, JSON.stringify(next)))
+        .then(() => storage.setItem(key, JSON.stringify(next)))
         .catch(() => setError('Không thể lưu bài trên thiết bị. Hãy kiểm tra dung lượng lưu trữ.'));
     },
     [key],
   );
   useEffect(() => {
     let live = true;
-    AsyncStorage.getItem(key)
+    storage
+      .getItem(key)
       .then((raw) => {
         if (!live) return;
         const saved = raw ? (JSON.parse(raw) as Store) : empty;
@@ -314,7 +316,7 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
       if (existing) prepared.current = { paper: existing, saved: true };
       else if (prepared.current?.paper.mode !== mode) {
         const interrupted = latest.current.pending?.[mode];
-        const saved = interrupted && (await readPaper(interrupted.code));
+        const saved = interrupted && (await readPaper(storage, interrupted.code));
         prepared.current = {
           paper:
             saved ||
@@ -326,6 +328,7 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
       const work = prepared.current!;
       if (!work.saved) {
         await fillPaper(
+          storage,
           work.paper,
           makePlan(exam, work.paper.mode),
           setBusy,
@@ -333,7 +336,7 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
           (partial) =>
             commit((s) => ({ ...s, pending: { ...s.pending, [partial.mode]: partial } })),
         );
-        await savePaper(work.paper);
+        await savePaper(storage, work.paper);
         work.saved = true;
         bump((v) => v + 1);
       }

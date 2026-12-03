@@ -4,7 +4,7 @@ test('Echo asks again, keeps confirmed fragments and continues from a spoken or 
 }) => {
   await page.addInitScript(() =>
     localStorage.setItem(
-      'engedu:voice',
+      'user:test-student:engedu:voice',
       JSON.stringify({ autoSpeak: false, rate: 1, language: 'en-US' }),
     ),
   );

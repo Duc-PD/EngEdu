@@ -91,7 +91,7 @@ test('British chat uses an available natural UK device voice when synthesis is b
 }) => {
   await page.addInitScript(() => {
     localStorage.setItem(
-      'engedu:voice',
+      'user:test-student:engedu:voice',
       JSON.stringify({ autoSpeak: true, rate: 1, language: 'en-GB' }),
     );
     const deviceVoices = [
