@@ -27,6 +27,9 @@ test('Grammar reads the selected word sense, phrase and question in the chosen a
   }
   await tab(page, 'Ngữ pháp').click();
   await button(page, 'Hiện tại đơn').click();
+  await button(page, 'Nghe câu khẳng định').click();
+  await expect(button(page, 'Dừng đọc')).toBeVisible();
+  expect(requests).toHaveLength(2);
   await button(page, 'Nghe câu nghi vấn').click();
   await expect(button(page, 'Dừng đọc')).toBeVisible();
   expect(requests.at(-1).input).toBe('Does your train leave at eight?');
@@ -38,6 +41,9 @@ test('Grammar reads the selected word sense, phrase and question in the chosen a
   await tab(page, 'Anh–Anh').click();
   await button(page, 'Xong').click();
   await button(page, 'Nghe câu nghi vấn').click();
+  await expect(button(page, 'Dừng đọc')).toBeVisible();
+  expect(requests).toHaveLength(3);
+  await button(page, 'Nghe câu khẳng định').click();
   await expect(button(page, 'Dừng đọc')).toBeVisible();
   expect(requests.at(-1).voiceProfile).toBe('grammar-en-GB');
   await tab(page, 'Cụm từ').click();
