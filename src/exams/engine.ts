@@ -126,7 +126,7 @@ export function makePlan(exam: Exam, mode: string) {
   }
   return plan;
 }
-export async function generate(exam: Exam, spec: Spec, context = '') {
+export async function generate(exam: Exam, spec: Spec, context = '', signal?: AbortSignal) {
   const { lesson, count } = spec;
   const photo = spec.photo ?? lesson.sample.photo;
   const skill = lesson.skill;
@@ -188,6 +188,7 @@ export async function generate(exam: Exam, spec: Spec, context = '') {
       photograph: photo == null ? undefined : photos[photo].description,
       context,
     }),
+    signal,
   );
   if (
     exam === 'TOEIC' &&
@@ -452,55 +453,83 @@ export function objective(a: Attempt) {
   }
   return { groups, errors, score, total, right };
 }
-export async function grade(a: Attempt): Promise<Grade> {
-  const local = objective(a);
+export async function grade(a: Attempt, local = objective(a)): Promise<Grade> {
   const max = a.exam === 'IELTS' ? 9 : a.mode.endsWith('L&R') ? 990 : 200;
+  if (local)
+    return {
+      score: local.score,
+      max,
+      summary: 'Bạn làm đúng ' + local.right + ' / ' + local.total + ' câu theo đáp án của đề.',
+      criteria: Object.entries(local.groups).map(([name, g]) => ({
+        name,
+        score: g.right + '/' + g.total,
+        feedback: 'Số câu trả lời đúng.',
+      })),
+      errors: local.errors,
+      plan: [],
+      model: '',
+    };
   if (!Object.values(a.answers).some((x) => x.trim()))
     return {
-      score: local?.score ?? 0,
+      score: 0,
       max,
       summary: 'Bài nộp chưa có câu trả lời.',
       criteria: [],
-      errors: local?.errors ?? [],
+      errors: [],
       plan: ['Làm một bài luyện từng phần rồi thi lại.'],
       model: '',
     };
-  const rubric =
-    a.exam === 'IELTS'
-      ? a.mode === 'Speaking'
+  const work = a.blocks.map((b, i) => ({
+    part: b.part,
+    source: b.material,
+    prompts: b.questions.map((q, j) => ({
+      question: q.prompt,
+      response: a.answers[i + '.' + j] ?? '',
+    })),
+  }));
+  return examinerFeedback(a.exam, a.mode, max, { mode: a.mode, work }, Object.values(a.answers));
+}
+
+export function explainObjective(
+  exam: Exam,
+  mode: string,
+  result: Grade,
+  raw: NonNullable<ReturnType<typeof objective>>['groups'],
+) {
+  return examinerFeedback(
+    exam,
+    mode,
+    result.max,
+    { mode, raw, score: result.score, examples: result.errors.slice(0, 16) },
+    [],
+    result,
+  );
+}
+
+async function examinerFeedback(
+  exam: Exam,
+  mode: string,
+  max: number,
+  data: object,
+  answers: string[],
+  local?: Grade,
+): Promise<Grade> {
+  const rubric = local
+    ? 'Explain the supplied answer-key results by section and suggest targeted practice.'
+    : exam === 'IELTS'
+      ? mode === 'Speaking'
         ? 'Fluency/coherence, lexical resource, grammatical range/accuracy, pronunciation. Only a transcript is available: label pronunciation unassessed and do not infer it or temporal fluency. Estimate provisional score from observable evidence.'
-        : a.mode === 'Writing'
-          ? 'Score each task on task achievement/response, coherence/cohesion, lexical resource, grammatical range/accuracy. Weight Task 2 twice Task 1 in the overall score. Include the four criteria per task.'
-          : 'Use the supplied raw section results and evidence, not speaking/writing descriptors.'
+        : 'Score each task on task achievement/response, coherence/cohesion, lexical resource, grammatical range/accuracy. Weight Task 2 twice Task 1 in the overall score. Include the four criteria per task.'
       : 'Use TOEIC-style criteria relevant to each question type, detailed feedback by Part, and 0–200 for each productive skill. Never assess acoustic pronunciation from text.';
   const r = await askGPTJSON<Grade>(
     'Act as a practice ' +
-      a.exam +
+      exam +
       ' examiner. ' +
       rubric +
       ' Return Vietnamese feedback as JSON {score:number, summary:string, criteria:[{name:string,score:string,feedback:string}],corrections:[{original:string,revised:string,reason:string}],errors:string[],plan:string[],model:string}. For Speaking and Writing quote exact English excerpts from the learner response in original, give a corrected English version in revised, and explain the grammatical, lexical or expressive change in Vietnamese in reason. Include only genuine issues. Use [] if the response has no errors. Explain strengths and priorities in summary. Provide an English model response. For a single practice task assess only the supplied work. IELTS speaking model targets Band 7.5+. Give unanswered items zero. Maximum ' +
       max +
       '.',
-    JSON.stringify(
-      local
-        ? {
-            mode: a.mode,
-            raw: local.groups,
-            score: local.score,
-            examples: local.errors.slice(0, 16),
-          }
-        : {
-            mode: a.mode,
-            work: a.blocks.map((b, i) => ({
-              part: b.part,
-              source: b.material,
-              prompts: b.questions.map((q, j) => ({
-                question: q.prompt,
-                response: a.answers[i + '.' + j] ?? '',
-              })),
-            })),
-          },
-    ),
+    JSON.stringify(data),
   );
   if (
     (!local &&
@@ -533,7 +562,7 @@ export async function grade(a: Attempt): Promise<Grade> {
     corrections: local
       ? []
       : r.corrections?.filter((x) =>
-          Object.values(a.answers).some((v) => normalize(v).includes(normalize(x.original))),
+          answers.some((v) => normalize(v).includes(normalize(x.original))),
         ),
   };
 }

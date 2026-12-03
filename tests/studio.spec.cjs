@@ -311,6 +311,9 @@ test('TOEIC Full-Format locks Listening at 45 minutes and persists the scaled re
   await page.getByRole('radio', { name: 'A', exact: true }).first().click();
   await page.getByRole('button', { name: 'Nộp bài', exact: true }).click();
   await page.getByRole('button', { name: 'Xác nhận nộp' }).click();
+  await expect(page.getByText('Bạn làm đúng 2 / 200 câu theo đáp án của đề.')).toBeVisible();
+  expect(raw).toBeUndefined();
+  await page.getByRole('button', { name: 'Nhận thêm nhận xét AI' }).click();
   await expect(page.getByText('Nhận xét bài làm mẫu.')).toBeVisible();
   expect(raw['Part 2'].total).toBe(25);
   expect(raw['Part 7'].total).toBe(54);

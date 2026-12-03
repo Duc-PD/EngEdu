@@ -3,7 +3,8 @@ import { View } from 'react-native';
 import { Check, Sparkles } from 'lucide-react-native';
 import { Btn, Busy, c, Field, Notice, s, Segments, T, useSettings } from '../ui';
 import { lessons, type Block, type Exam, type Skill } from '../data/practice';
-import { errorText, transcribeAudio } from '../services/openai';
+import { AIRateLimit, errorText, transcribeAudio } from '../services/openai';
+import { dropClip, keepClip, readClip } from '../services/examAudio';
 import { releaseUri, stopSpeech, useRecorder } from '../services/voice';
 import { grade, type Grade } from './engine';
 import { draftPaper, fillPaper, newId, readyBlocks, savePaper, type Paper } from './papers';
@@ -11,7 +12,7 @@ import { AnswerKey, PaperShelf } from './PaperShelf';
 import { Exercise, Result } from './Exercise';
 import Published, { PublicationDocument } from './Published';
 import { publishedTasks } from '../data/publishedProductive';
-import { usePublishedDraft } from './usePublishedDraft';
+import { usePracticeDraft } from './usePracticeDraft';
 
 export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) {
   const options = lessons[exam].filter((l) => l.skill === skill);
@@ -30,20 +31,24 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
     [g, setGrade] = useState<Grade | null>(null);
   const [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
-    [recording, setRecording] = useState(''),
-    [clip, setClip] = useState<{ uri: string; id: string } | null>(null);
+    [recording, setRecording] = useState('');
   const recorder = useRecorder(),
     live = useRef(true),
     lock = useRef(false);
   const catalogue = skill === 'Speaking' || skill === 'Writing' ? publishedTasks[exam][skill] : [];
   const [publishedIndex, setPublishedIndex] = useState(0);
   const publication = source === 'Đề đã công bố' ? catalogue[publishedIndex] : undefined;
-  const saved = usePublishedDraft(publication?.id);
+  const objective = skill === 'Listening' || skill === 'Reading';
+  const draftId =
+    publication?.id ??
+    (objective ? undefined : 'practice:' + (paper?.code ?? [exam, skill, part].join(':')));
+  const saved = usePracticeDraft(draftId);
   const block = publication?.block ?? practiceBlock;
-  const answers = publication ? saved.draft.answers : practiceAnswers;
+  const answers = draftId ? saved.draft.answers : practiceAnswers;
+  const clips = saved.draft.clips;
   const canAssess = !publication?.needsContext || !!saved.draft.context.trim();
   function setAnswers(next: Record<string, string>) {
-    if (publication) saved.update({ answers: next });
+    if (draftId) saved.update({ answers: next });
     else setPracticeAnswers(next);
   }
   useEffect(() => {
@@ -59,56 +64,62 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
     setReview(false);
     setGrade(null);
     setError('');
-    if (clip) releaseUri(clip.uri);
-    setClip(null);
   }
   function reset(next: Block) {
     clearFeedback();
     setBlock(next);
     setPracticeAnswers({});
   }
-  async function openPaper(existing?: Paper) {
-    await run('Đang mở đề…', async () => {
-      const controller = new AbortController();
-      job.current = controller;
-      setPreparing(true);
-      try {
-        if (existing) draft.current = { paper: existing, saved: true };
-        const work = (draft.current ??= {
-          paper: draftPaper(exam, 'practice', skill, language),
-          saved: false,
-        });
-        const progress = (message: string) => {
-          if (live.current) setBusy(message);
-        };
-        if (!work.saved) {
-          const lesson = options.find((l) => l.part === part)!;
-          const count =
-            !objective || part === 'Part 1'
-              ? 1
-              : exam === 'IELTS' && skill === 'Listening'
-                ? 10
-                : part === 'Part 6'
-                  ? 4
-                  : 3;
-          await fillPaper(work.paper, [{ lesson, count }], progress, controller.signal);
-          await savePaper(work.paper);
-          work.saved = true;
-          if (live.current) bump((n) => n + 1);
+  async function openPaper(existing?: Paper, retake = false) {
+    await run(
+      'Đang mở đề…',
+      async () => {
+        const controller = new AbortController();
+        job.current = controller;
+        setPreparing(true);
+        try {
+          if (existing) draft.current = { paper: existing, saved: true };
+          const work = (draft.current ??= {
+            paper: draftPaper(exam, 'practice', skill, language),
+            saved: false,
+          });
+          const progress = (message: string) => {
+            if (live.current) setBusy(message);
+          };
+          if (!work.saved) {
+            const lesson = options.find((l) => l.part === part)!;
+            const count =
+              !objective || part === 'Part 1'
+                ? 1
+                : exam === 'IELTS' && skill === 'Listening'
+                  ? 10
+                  : part === 'Part 6'
+                    ? 4
+                    : 3;
+            await fillPaper(work.paper, [{ lesson, count }], progress, controller.signal);
+            await savePaper(work.paper);
+            work.saved = true;
+            if (live.current) bump((n) => n + 1);
+          }
+          const [next] = await readyBlocks(work.paper, progress, controller.signal);
+          if (!live.current || controller.signal.aborted) return;
+          if (retake && draftId) {
+            if (await saved.update({ answers: {}, clips: {} }))
+              await Promise.all(Object.values(clips).map(dropClip));
+          }
+          reset(next);
+          setPaper(work.paper);
+          setSession(newId());
+          setPart(next.part);
+          draft.current = null;
+        } finally {
+          if (live.current) setPreparing(false);
         }
-        const [next] = await readyBlocks(work.paper, progress, controller.signal);
-        if (!live.current || controller.signal.aborted) return;
-        reset(next);
-        setPaper(work.paper);
-        setSession(newId());
-        setPart(next.part);
-        draft.current = null;
-      } finally {
-        if (live.current) setPreparing(false);
-      }
-    });
+      },
+      ' Bạn có thể làm bài luyện hiện tại hoặc mở đề đã lưu trong lúc chờ.',
+    );
   }
-  async function run(label: string, work: () => Promise<void>) {
+  async function run(label: string, work: () => Promise<void>, quotaHint = '') {
     if (lock.current) return;
     lock.current = true;
     setBusy(label);
@@ -116,22 +127,31 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
     try {
       await work();
     } catch (e) {
-      if (live.current) setError(errorText(e));
+      if (live.current) setError(errorText(e) + (e instanceof AIRateLimit ? quotaHint : ''));
     } finally {
       lock.current = false;
       if (live.current) setBusy('');
     }
   }
-  async function transcribe(uri: string, id: string) {
-    setClip({ uri, id });
-    const text = await transcribeAudio(uri);
-    releaseUri(uri);
+  async function transcribe(ref: string, id: string) {
+    const uri = await readClip(ref);
+    let text: string;
+    try {
+      text = await transcribeAudio(uri);
+    } finally {
+      releaseUri(uri);
+    }
     if (live.current) {
       const complete = { ...answers, [id]: text };
-      setAnswers(complete);
-      setClip(null);
+      const remaining = { ...clips };
+      delete remaining[id];
+      if (await saved.update({ answers: complete, clips: remaining })) await dropClip(ref);
       setGrade(null);
-      if (canAssess && block.questions.every((_, i) => complete['0.' + i]?.trim())) {
+      if (
+        canAssess &&
+        !Object.keys(remaining).length &&
+        block.questions.every((_, i) => complete['0.' + i]?.trim())
+      ) {
         setBusy('Đang chấm phần nói…');
         await assess(complete);
       }
@@ -142,14 +162,18 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
       if (recorder.recording.current) {
         const uri = await recorder.stop();
         setRecording('');
-        if (uri) await transcribe(uri, id);
+        if (uri) {
+          const ref = await keepClip(uri, 'practice/' + newId());
+          if ((await saved.update({ clips: { ...clips, [id]: ref } })) && clips[id])
+            await dropClip(clips[id]);
+          await transcribe(ref, id);
+        }
       } else {
         await recorder.start();
         setRecording(id);
       }
     });
   }
-  const objective = skill === 'Listening' || skill === 'Reading';
   async function assess(work: Record<string, string>) {
     const result = await grade({
       id: 'practice',
@@ -181,7 +205,11 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
           <>
             <T>Mã đề · {paper.code}</T>
             <AnswerKey blocks={paper.blocks} />
-            <Btn label="Làm lại đề này" disabled={!!busy} onPress={() => void openPaper(paper)} />
+            <Btn
+              label="Làm lại đề này"
+              disabled={!!busy}
+              onPress={() => void openPaper(paper, true)}
+            />
             {!!busy && <Busy text={busy} />}
             <Notice message={error} />
           </>
@@ -242,7 +270,6 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
                   />
                 </View>
               )}
-              <Notice message={saved.error} />
             </>
           ) : (
             <View style={[s.wrap, { justifyContent: 'space-between' }]}>
@@ -297,7 +324,7 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
                 record={record}
                 recording={recording}
                 busy={!!busy}
-                locked={!!busy || (!!publication && !saved.ready)}
+                locked={!!busy || (!!draftId && !saved.ready)}
               />
               {review && !publication && paper && (
                 <Btn
@@ -306,15 +333,19 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
                   disabled={!!busy}
                 />
               )}
-              {clip && (
+              {Object.entries(clips).map(([id, ref]) => (
                 <Btn
+                  key={id}
                   small
-                  label="Thử chuyển văn bản lại"
-                  onPress={() =>
-                    void run('Đang xử lý bản ghi…', () => transcribe(clip.uri, clip.id))
+                  label={
+                    block.questions.length === 1
+                      ? 'Thử chuyển văn bản lại'
+                      : 'Chuyển lại bản ghi câu ' + (Number(id.split('.')[1]) + 1)
                   }
+                  disabled={!!busy || !!recording}
+                  onPress={() => void run('Đang xử lý bản ghi…', () => transcribe(ref, id))}
                 />
-              )}
+              ))}
               <Btn
                 icon={Check}
                 variant="main"
@@ -323,16 +354,23 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
                   !!busy ||
                   !!recording ||
                   !canAssess ||
+                  Object.keys(clips).length > 0 ||
                   !Object.values(answers).some((v) => v.trim())
                 }
                 onPress={() => {
                   if (objective) setReview(true);
-                  else void run('Đang nhận xét bài làm…', () => assess(answers));
+                  else
+                    void run(
+                      'Đang nhận xét bài làm…',
+                      () => assess(answers),
+                      ' Bạn có thể mở lại bài này để chấm sau.',
+                    );
                 }}
               />
             </>
           )}
           {!!busy && <Busy text={busy} />}
+          {!!draftId && <Notice message={saved.error} />}
           <Notice message={error} />
         </>
       )}

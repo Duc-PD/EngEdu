@@ -4,6 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
 const { conversation } = require('./conversation.cjs');
+const { withRateLimit } = require('./rateLimit.cjs');
 
 const prefix = '/engedu-api/v1';
 const routes = new Set([
@@ -162,29 +163,34 @@ async function geminiRequest(route, body, contentType, key, signal) {
   return formatOutput(route, output);
 }
 async function singleVoiceSpeech(text, voice, style, model, key, signal) {
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-    method: 'POST',
-    signal,
-    headers: { 'x-goog-api-key': key, 'Content-Type': jsonType },
-    body: JSON.stringify({
-      model,
-      store: false,
-      input: [
-        {
-          type: 'user_input',
-          content: [
+  const response = await withRateLimit(
+    model,
+    () =>
+      fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        signal,
+        headers: { 'x-goog-api-key': key, 'Content-Type': jsonType },
+        body: JSON.stringify({
+          model,
+          store: false,
+          input: [
             {
-              type: 'text',
-              text,
-              annotations: [{ type: 'speech_metadata', style }],
+              type: 'user_input',
+              content: [
+                {
+                  type: 'text',
+                  text,
+                  annotations: [{ type: 'speech_metadata', style }],
+                },
+              ],
             },
           ],
-        },
-      ],
-      response_format: { type: 'audio' },
-      generation_config: { speech_config: [{ voice }] },
-    }),
-  });
+          response_format: { type: 'audio' },
+          generation_config: { speech_config: [{ voice }] },
+        }),
+      }),
+    signal,
+  );
   if (!response.ok) throw fail(response.status);
   const result = await response.json();
   if (result.status !== 'completed') throw fail(502);
@@ -246,11 +252,11 @@ async function generateGemini(model, system, parts, config, key, signal) {
         }),
       },
     );
-  let response = await generate();
+  let response = await withRateLimit(model, generate, signal);
   if (response.status === 503) {
     await response.body?.cancel();
     await delay(1500, undefined, { signal });
-    response = await generate();
+    response = await withRateLimit(model, generate, signal);
   }
   if (!response.ok) throw fail(response.status);
   const result = await response.json();
@@ -343,12 +349,17 @@ async function middleware(req, res, next) {
         const { cast, voiceProfile, ...speech } = JSON.parse(body);
         payload = JSON.stringify(speech);
       }
-      const r = await fetch('https://api.openai.com/v1' + route, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { Authorization: 'Bearer ' + openai, 'Content-Type': contentType },
-        body: payload,
-      });
+      const r = await withRateLimit(
+        'openai' + route,
+        () =>
+          fetch('https://api.openai.com/v1' + route, {
+            method: 'POST',
+            signal: controller.signal,
+            headers: { Authorization: 'Bearer ' + openai, 'Content-Type': contentType },
+            body: payload,
+          }),
+        controller.signal,
+      );
       if (!r.ok) throw fail(r.status);
       reply(
         res,
@@ -358,13 +369,17 @@ async function middleware(req, res, next) {
       );
     }
   } catch (e) {
-    if (!res.destroyed && !res.headersSent)
+    if (!res.destroyed && !res.headersSent) {
+      if (e.retryAfter) res.setHeader('Retry-After', String(e.retryAfter));
       reply(
         res,
         e.status || (controller.signal.aborted ? 504 : 502),
         jsonType,
-        '{"error":"ai_request_failed"}',
+        e.status === 429
+          ? JSON.stringify({ error: 'rate_limit', kind: e.kind ?? 'rate' })
+          : '{"error":"ai_request_failed"}',
       );
+    }
   } finally {
     clearTimeout(timer);
     res.off('close', close);

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-type Draft = { context: string; answers: Record<string, string> };
-const empty = (): Draft => ({ context: '', answers: {} });
-export function usePublishedDraft(id?: string) {
+type Draft = { context: string; answers: Record<string, string>; clips: Record<string, string> };
+const empty = (): Draft => ({ context: '', answers: {}, clips: {} });
+export function usePracticeDraft(id?: string) {
   const [loadedId, setLoadedId] = useState<string>();
   const [draft, setDraft] = useState<Draft>(empty);
   const [error, setError] = useState('');
@@ -28,7 +28,17 @@ export function usePublishedDraft(id?: string) {
           !Array.isArray(data.answers) &&
           Object.values(data.answers).every((a) => typeof a === 'string')
         )
-          initial = { context: data.context, answers: data.answers };
+          initial = {
+            context: data.context,
+            answers: data.answers,
+            clips:
+              data.clips &&
+              typeof data.clips === 'object' &&
+              !Array.isArray(data.clips) &&
+              Object.values(data.clips).every((ref) => typeof ref === 'string')
+                ? data.clips
+                : {},
+          };
       } catch {
         if (active) setError('Chưa đọc được bài làm đã lưu trên thiết bị.');
       }
@@ -44,16 +54,19 @@ export function usePublishedDraft(id?: string) {
     };
   }, [id, key]);
   function update(changes: Partial<Draft>) {
-    if (!id || id !== loadedId) return;
+    if (!id || id !== loadedId) return Promise.resolve(false);
     const next = { ...current.current, ...changes };
     current.current = next;
     setDraft(next);
-    pending.current = pending.current
-      .then(() => AsyncStorage.setItem(key, JSON.stringify(next)))
-      .catch(() => setError('Chưa lưu được bài làm trên thiết bị.'));
+    const write = pending.current.then(() => AsyncStorage.setItem(key, JSON.stringify(next)));
+    pending.current = write.catch(() => setError('Chưa lưu được bài làm trên thiết bị.'));
+    return write.then(
+      () => true,
+      () => false,
+    );
   }
   return {
-    draft: loadedId === id ? draft : empty(),
+    draft: id && loadedId === id ? draft : empty(),
     update,
     ready: !!id && loadedId === id,
     error,

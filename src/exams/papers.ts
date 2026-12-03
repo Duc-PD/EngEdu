@@ -103,6 +103,7 @@ export async function fillPaper(
   specs: Spec[],
   progress: (value: string) => void,
   signal: AbortSignal,
+  checkpoint?: (paper: Paper) => void,
 ) {
   const previous = olderBlocks(paper.exam, await listPapers(paper.exam));
   while (paper.blocks.length < specs.length) {
@@ -140,7 +141,7 @@ export async function fillPaper(
           const last = related.find((b) => b.photo != null)?.photo;
           if (last != null) photo = (last + 1) % photos.length;
         }
-        block = await generate(paper.exam, { ...spec, photo }, context);
+        block = await generate(paper.exam, { ...spec, photo }, context, signal);
       } catch (e) {
         if (!(e instanceof InvalidAIResponse) || trial === 2 || signal.aborted) throw e;
         rejected =
@@ -150,6 +151,7 @@ export async function fillPaper(
       if (signal.aborted) throw Error('Đã dừng tạo đề.');
       if (!repeated(block, prior, paper.exam)) {
         paper.blocks.push(block);
+        checkpoint?.({ ...paper, blocks: [...paper.blocks] });
         break;
       }
       rejected = 'Already used source or questions: ' + block.title + '. Change the content.';

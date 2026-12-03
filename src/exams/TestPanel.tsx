@@ -12,11 +12,12 @@ import {
 } from 'lucide-react-native';
 import { Btn, Busy, c, Notice, s, Segments, T, useSettings } from '../ui';
 import type { Exam } from '../data/practice';
-import { errorText, transcribeAudio } from '../services/openai';
+import { AIRateLimit, errorText, transcribeAudio } from '../services/openai';
 import { dropClip, keepClip, readClip } from '../services/examAudio';
 import { releaseUri, stopSpeech, useRecorder } from '../services/voice';
 import {
   duration,
+  explainObjective,
   grade,
   makePlan,
   modes,
@@ -38,8 +39,15 @@ import {
 import { AnswerKey, PaperShelf } from './PaperShelf';
 
 type Session = Attempt & { clips: Record<string, string>; paperCode?: string };
-type Past = { id: string; mode: string; date: number; result: Grade; paperCode?: string };
-type Store = { attempt: Session | null; history: Past[] };
+type Past = {
+  id: string;
+  mode: string;
+  date: number;
+  result: Grade;
+  paperCode?: string;
+  raw?: NonNullable<ReturnType<typeof objective>>['groups'];
+};
+type Store = { attempt: Session | null; history: Past[]; pending?: Record<string, Paper> };
 const empty: Store = { attempt: null, history: [] };
 const clock = (ms: number) => {
   const n = Math.max(0, Math.ceil(ms / 1000));
@@ -182,40 +190,41 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
         await dropClip(ref);
       }
       const done = latest.current.attempt!;
-      const result = await grade(done).catch((e): Grade => {
-        const stats = objective(done);
-        if (!stats) throw e;
-        return {
-          score: stats.score,
-          max: done.exam === 'IELTS' ? 9 : 990,
-          summary:
-            'Đã đối chiếu với đáp án lưu trong đề. Bạn làm đúng ' +
-            stats.right +
-            ' / ' +
-            stats.total +
-            ' câu.',
-          criteria: Object.entries(stats.groups).map(([name, g]) => ({
-            name,
-            score: g.right + '/' + g.total,
-            feedback: 'Số câu trả lời đúng.',
-          })),
-          errors: stats.errors,
-          plan: [],
-          model: '',
-        };
-      });
+      const stats = objective(done);
+      const result = await grade(done, stats);
       const record: Past = {
         id: done.id,
         paperCode: done.paperCode,
         mode: done.mode,
         date: Math.min(Date.now(), done.end),
         result,
+        raw: stats?.groups,
       };
       commit((s) => ({
+        ...s,
         attempt: null,
         history: [record, ...s.history.filter((x) => x.id !== record.id)],
       }));
       setPast(record);
+    } catch (e) {
+      setError(
+        errorText(e) + (e instanceof AIRateLimit ? ' Bài đã nộp được giữ lại để chấm sau.' : ''),
+      );
+    } finally {
+      grading.current = false;
+      setBusy('');
+    }
+  }
+  async function explain(record: Past) {
+    if (grading.current || !record.raw) return;
+    grading.current = true;
+    setError('');
+    setBusy('Đang nhận xét bài làm…');
+    try {
+      const result = await explainObjective(exam, record.mode, record.result, record.raw);
+      const updated = { ...record, result, raw: undefined };
+      commit((s) => ({ ...s, history: s.history.map((r) => (r.id === record.id ? updated : r)) }));
+      setPast(updated);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -303,11 +312,27 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
     try {
       setBusy('Đang mở đề…');
       if (existing) prepared.current = { paper: existing, saved: true };
-      else if (prepared.current?.paper.mode !== mode)
-        prepared.current = { paper: draftPaper(exam, 'test', mode, language), saved: false };
+      else if (prepared.current?.paper.mode !== mode) {
+        const interrupted = latest.current.pending?.[mode];
+        const saved = interrupted && (await readPaper(interrupted.code));
+        prepared.current = {
+          paper:
+            saved ||
+            (interrupted && { ...interrupted, blocks: [...interrupted.blocks] }) ||
+            draftPaper(exam, 'test', mode, language),
+          saved: !!saved,
+        };
+      }
       const work = prepared.current!;
       if (!work.saved) {
-        await fillPaper(work.paper, makePlan(exam, work.paper.mode), setBusy, controller.signal);
+        await fillPaper(
+          work.paper,
+          makePlan(exam, work.paper.mode),
+          setBusy,
+          controller.signal,
+          (partial) =>
+            commit((s) => ({ ...s, pending: { ...s.pending, [partial.mode]: partial } })),
+        );
         await savePaper(work.paper);
         work.saved = true;
         bump((v) => v + 1);
@@ -332,9 +357,17 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
       setPage(0);
       setPast(null);
       setNow(start);
-      commit((s) => ({ ...s, attempt: session }));
+      commit((s) => {
+        const pending = { ...s.pending };
+        if (pending[session.mode]?.code === session.paperCode) delete pending[session.mode];
+        return { ...s, pending, attempt: session };
+      });
     } catch (e) {
-      setError(errorText(e));
+      const partial = prepared.current?.paper;
+      const hint = partial?.blocks.length
+        ? ' Chọn Tiếp tục tạo đề để dùng lại các phần đã chuẩn bị.'
+        : ' Bạn có thể mở đề đã lưu trong lúc chờ.';
+      setError(errorText(e) + (e instanceof AIRateLimit ? hint : ''));
     } finally {
       building.current = false;
       setBusy('');
@@ -471,6 +504,9 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
         </T>
         {past.paperCode && <T>Mã đề · {past.paperCode}</T>}
         <Result grade={past.result} />
+        {past.raw && (
+          <Btn label="Nhận thêm nhận xét AI" disabled={!!busy} onPress={() => void explain(past)} />
+        )}
         {pastPaper?.code === past.paperCode && pastPaper && (
           <>
             <AnswerKey blocks={pastPaper.blocks} />
@@ -517,7 +553,11 @@ export default function TestPanel({ exam, visible }: { exam: Exam; visible: bool
         <Btn
           variant="main"
           icon={Play}
-          label={prepared.current?.paper.mode === mode ? 'Tiếp tục tạo đề' : 'Tạo đề và bắt đầu'}
+          label={
+            prepared.current?.paper.mode === mode || store.pending?.[mode]
+              ? 'Tiếp tục tạo đề'
+              : 'Tạo đề và bắt đầu'
+          }
           disabled={!!busy}
           onPress={() => void begin()}
         />

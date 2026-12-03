@@ -10,11 +10,13 @@ function endpoint() {
   throw Error('Bản cài này cần địa chỉ máy chủ AI trong EXPO_PUBLIC_ENGEDU_AI_URL.');
 }
 
-async function request(path: string, body: string | FormData, audioSignal?: AbortSignal) {
+export class AIRateLimit extends Error {}
+
+async function request(path: string, body: string | FormData, signal?: AbortSignal) {
   const controller = new AbortController();
-  if (audioSignal?.aborted) throw Error('Đã dừng phát.');
+  if (signal?.aborted) throw Error('Đã dừng yêu cầu.');
   const cancel = () => controller.abort();
-  audioSignal?.addEventListener('abort', cancel);
+  signal?.addEventListener('abort', cancel);
   const timeout = setTimeout(cancel, 120000);
   try {
     const response = await fetch(endpoint() + path, {
@@ -26,10 +28,25 @@ async function request(path: string, body: string | FormData, audioSignal?: Abor
       },
     });
     if (!response.ok) {
+      if (response.status === 429) {
+        const { kind } = (await response.json().catch(() => ({}))) ?? {};
+        const seconds = Number(response.headers.get('Retry-After'));
+        const message =
+          kind === 'daily'
+            ? 'Dịch vụ AI đã hết lượt trong ngày.'
+            : kind === 'quota'
+              ? 'Dịch vụ AI đã hết hạn mức của tài khoản.'
+              : 'Dịch vụ AI đang giới hạn số yêu cầu.';
+        const when =
+          seconds > 0 && Number.isFinite(seconds)
+            ? ' Có thể thử lại sau ' +
+              (seconds < 60 ? Math.ceil(seconds) + ' giây.' : Math.ceil(seconds / 60) + ' phút.')
+            : ' Hãy thử lại khi dịch vụ cấp thêm lượt.';
+        throw new AIRateLimit(message + when);
+      }
       const messages: Record<number, string> = {
         401: 'Dịch vụ AI từ chối khóa trên máy chủ.',
         403: 'Thiết bị hoặc khóa chưa được cấp quyền dùng dịch vụ AI.',
-        429: 'Dịch vụ AI đã đạt giới hạn sử dụng. Hãy thử lại sau.',
         424: 'Máy chủ cần cấu hình khóa Gemini hoặc OpenAI.',
         503: 'Dịch vụ AI tạm thời quá tải. Hãy thử lại sau ít phút.',
         413: 'Bản ghi quá dài. Hãy ghi một đoạn ngắn hơn.',
@@ -39,7 +56,7 @@ async function request(path: string, body: string | FormData, audioSignal?: Abor
           'Máy chủ AI chưa xử lý được yêu cầu (HTTP ' + response.status + '). Hãy thử lại.',
       );
     }
-    if (audioSignal) {
+    if (path === '/audio/speech') {
       if (
         !/^(?:application\/octet-stream|audio\/(?:pcm|l16|raw))\b/i.test(
           response.headers.get('content-type') ?? '',
@@ -50,12 +67,12 @@ async function request(path: string, body: string | FormData, audioSignal?: Abor
     }
     return await response.json();
   } catch (error) {
-    if (audioSignal?.aborted) throw Error('Đã dừng phát.');
+    if (signal?.aborted) throw Error('Đã dừng yêu cầu.');
     if (controller.signal.aborted) throw new Error('Yêu cầu đã hết thời gian chờ. Hãy thử lại.');
     throw error;
   } finally {
     clearTimeout(timeout);
-    audioSignal?.removeEventListener('abort', cancel);
+    signal?.removeEventListener('abort', cancel);
   }
 }
 
@@ -168,7 +185,11 @@ export async function chatTurn(
 
 export class InvalidAIResponse extends Error {}
 
-export async function askGPTJSON<T>(systemPrompt: string, userMessage: string): Promise<T> {
+export async function askGPTJSON<T>(
+  systemPrompt: string,
+  userMessage: string,
+  signal?: AbortSignal,
+): Promise<T> {
   const result = await request(
     '/chat/completions',
     JSON.stringify({
@@ -182,6 +203,7 @@ export async function askGPTJSON<T>(systemPrompt: string, userMessage: string): 
         { role: 'user', content: userMessage },
       ],
     }),
+    signal,
   );
   const value = result.choices?.[0]?.message?.content;
   try {
