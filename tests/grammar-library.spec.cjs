@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 const tab = (page, name) => page.getByRole('tab', { name, exact: true });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
-test('Grammar reads words, examples and phrases with device speech at a slightly higher pitch', async ({
+test('Grammar prefers a female device voice for words, examples and phrases in each accent', async ({
   page,
 }) => {
   const requests = [];
@@ -12,10 +12,12 @@ test('Grammar reads words, examples and phrases with device speech at a slightly
     return route.abort();
   });
   await page.addInitScript(() => {
-    const voices = [
-      { lang: 'en-US', voiceURI: 'Natural US online', localService: false },
-      { lang: 'en-US', voiceURI: 'US device', localService: true },
-      { lang: 'en-GB', voiceURI: 'UK device', localService: true },
+    window.deviceVoices = [
+      { lang: 'en-US', voiceURI: 'Microsoft David Natural', localService: true },
+      { lang: 'en-US', voiceURI: 'Microsoft Jenny Natural', localService: false },
+      { lang: 'en-US', voiceURI: 'Microsoft Zira Desktop', localService: true },
+      { lang: 'en-GB', voiceURI: 'UK English Male', localService: true },
+      { lang: 'en-GB', voiceURI: 'UK English Female', localService: true },
     ].map((voice) => ({ ...voice, name: voice.voiceURI }));
     Object.defineProperty(window, 'SpeechSynthesisUtterance', {
       value: class {},
@@ -23,7 +25,7 @@ test('Grammar reads words, examples and phrases with device speech at a slightly
     Object.defineProperty(window, 'speechSynthesis', {
       value: {
         cancel() {},
-        getVoices: () => voices,
+        getVoices: () => window.deviceVoices,
         speak(utterance) {
           const { text, pitch, rate, lang, voice } = utterance;
           window.lastSpeech = { text, pitch, rate, lang, voice: voice?.name };
@@ -32,7 +34,7 @@ test('Grammar reads words, examples and phrases with device speech at a slightly
       },
     });
   });
-  async function expectSpeech(text, lang = 'en-US', rate = 1) {
+  async function expectSpeech(text, lang = 'en-US', rate = 1, voice = 'Microsoft Zira Desktop') {
     await expect(button(page, 'Dừng đọc')).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => window.lastSpeech))
@@ -41,7 +43,7 @@ test('Grammar reads words, examples and phrases with device speech at a slightly
         lang,
         rate,
         pitch: 1.08,
-        voice: lang === 'en-GB' ? 'UK device' : 'US device',
+        voice,
       });
   }
   await page.goto('/');
@@ -67,13 +69,21 @@ test('Grammar reads words, examples and phrases with device speech at a slightly
   await tab(page, '0.8x').click();
   await button(page, 'Xong').click();
   await button(page, 'Nghe câu nghi vấn').click();
-  await expectSpeech('Does your train leave at eight?', 'en-GB', 0.8);
+  await expectSpeech('Does your train leave at eight?', 'en-GB', 0.8, 'UK English Female');
   await tab(page, 'Cụm từ').click();
   await page.getByRole('textbox', { name: 'Tìm cụm từ' }).fill('khoi sac');
   const item = page.getByText('look up', { exact: true }).locator('..');
   const example = await item.getByText(/The economy is looking up/).textContent();
   await item.getByRole('button', { name: 'Nghe cụm từ' }).click();
-  await expectSpeech('look up. ' + example.slice(1, -1), 'en-GB', 0.8);
+  const phrase = 'look up. ' + example.slice(1, -1);
+  await expectSpeech(phrase, 'en-GB', 0.8, 'UK English Female');
+  // Some devices only have American English installed.
+  await button(page, 'Dừng đọc').click();
+  await page.evaluate(() => {
+    window.deviceVoices = window.deviceVoices.filter((v) => v.lang === 'en-US');
+  });
+  await item.getByRole('button', { name: 'Nghe cụm từ' }).click();
+  await expectSpeech(phrase, 'en-GB', 0.8, 'Microsoft Zira Desktop');
   expect(requests).toEqual([]);
 });
 

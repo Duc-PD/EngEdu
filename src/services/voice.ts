@@ -13,6 +13,15 @@ import type { NarrationStyle } from './openai';
 
 let playback = 0;
 let endSpeech: (() => void) | undefined;
+
+function isFemaleVoice(voice: Speech.Voice) {
+  // Expo exposes names and engine identifiers, but no standard gender field.
+  const label = (voice.name + ' ' + voice.identifier).replace(/_/g, ' ');
+  return /\b(female|woman|zira|hazel|susan|sonia|jenny|aria|samantha|ava|allison|serena|kate|karen|moira|tessa)\b/i.test(
+    label,
+  );
+}
+
 export async function stopSpeech() {
   playback++;
   endSpeech?.();
@@ -125,13 +134,16 @@ export async function say(
         Number(style === 'grammar' && 'localService' in v && v.localService === true) * 4 +
         Number(/natural|neural|premium/i.test(v.name + ' ' + v.identifier)) * 2 +
         Number(v.quality === Speech.VoiceQuality.Enhanced);
-      voice = voices
-        .filter((v) =>
-          (v.language.replace(/_/g, '-').toLowerCase() + '-').startsWith(
-            language.toLowerCase() + '-',
-          ),
-        )
-        .sort((a, b) => quality(b) - quality(a))[0]?.identifier;
+      const accentVoices = voices.filter((v) =>
+        (v.language.replace(/_/g, '-').toLowerCase() + '-').startsWith(language.toLowerCase() + '-'),
+      );
+      const candidates =
+        style === 'grammar' && !accentVoices.length
+          ? voices.filter((v) => /^en(?:[-_]|$)/i.test(v.language) && isFemaleVoice(v))
+          : accentVoices;
+      candidates.sort((a, b) => quality(b) - quality(a));
+      const female = style === 'grammar' ? candidates.find(isFemaleVoice) : undefined;
+      voice = (female ?? candidates[0])?.identifier;
     } else {
       voice = voices
         .filter((v) => /^en\b/i.test(v.language.replace('_', '-')))
