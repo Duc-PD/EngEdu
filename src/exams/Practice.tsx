@@ -2,11 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Check, Sparkles } from 'lucide-react-native';
 import { Btn, Busy, c, Field, Notice, s, Segments, T, useSettings } from '../ui';
-import { lessons, type Block, type Exam, type Skill } from '../data/practice';
+import { lessons, type Exam, type Skill } from '../data/practice';
 import { AIRateLimit, errorText, transcribeAudio } from '../services/openai';
 import { dropClip, keepClip, readClip } from '../services/examAudio';
 import { releaseUri, stopSpeech, useRecorder } from '../services/voice';
-import { grade, type Grade } from './engine';
+import { grade, practicePlan, type Grade } from './engine';
 import { draftPaper, fillPaper, newId, readyBlocks, savePaper, type Paper } from './papers';
 import { AnswerKey, PaperShelf } from './PaperShelf';
 import { Exercise, Result } from './Exercise';
@@ -26,7 +26,8 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
   const draft = useRef<{ paper: Paper; saved: boolean } | null>(null),
     job = useRef<AbortController | null>(null);
   const [part, setPart] = useState(options[0].part),
-    [practiceBlock, setBlock] = useState<Block>(options[0].sample);
+    [page, setPage] = useState(0),
+    [sampleOpen, setSampleOpen] = useState(false);
   const [source, setSource] = useState<'Bài luyện' | 'Đề đã công bố'>('Bài luyện');
   const [practiceAnswers, setPracticeAnswers] = useState<Record<string, string>>({}),
     [review, setReview] = useState(false),
@@ -45,7 +46,14 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
     publication?.id ??
     (objective ? undefined : 'practice:' + (paper?.code ?? [exam, skill, part].join(':')));
   const saved = usePracticeDraft(draftId);
-  const block = publication?.block ?? practiceBlock;
+  const lesson = options.find((l) => l.part === part)!;
+  const block = publication?.block ?? paper?.blocks[page] ?? lesson.sample;
+  const inExercise = !!publication || !!paper || sampleOpen;
+  const previousSample =
+    !objective &&
+    !paper &&
+    (Object.values(saved.draft.answers).some((v) => v.trim()) ||
+      Object.keys(saved.draft.clips).length > 0);
   const answers = draftId ? saved.draft.answers : practiceAnswers;
   const clips = saved.draft.clips;
   const canAssess = !publication?.needsContext || !!saved.draft.context.trim();
@@ -67,10 +75,13 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
     setGrade(null);
     setError('');
   }
-  function reset(next: Block) {
+  function leavePaper() {
     clearFeedback();
-    setBlock(next);
+    setPaper(null);
+    setPage(0);
+    setSampleOpen(false);
     setPracticeAnswers({});
+    draft.current = null;
   }
   async function openPaper(existing?: Paper, retake = false) {
     await run(
@@ -89,36 +100,35 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
             if (live.current) setBusy(message);
           };
           if (!work.saved) {
-            const lesson = options.find((l) => l.part === part)!;
-            const count =
-              !objective || part === 'Part 1'
-                ? 1
-                : exam === 'IELTS' && skill === 'Listening'
-                  ? 10
-                  : part === 'Part 6'
-                    ? 4
-                    : 3;
-            await fillPaper(storage, work.paper, [{ lesson, count }], progress, controller.signal);
+            await fillPaper(
+              storage,
+              work.paper,
+              practicePlan(exam, lesson),
+              progress,
+              controller.signal,
+            );
             await savePaper(storage, work.paper);
             work.saved = true;
             if (live.current) bump((n) => n + 1);
           }
-          const [next] = await readyBlocks(work.paper, progress, controller.signal);
+          const blocks = await readyBlocks(work.paper, progress, controller.signal);
           if (!live.current || controller.signal.aborted) return;
           if (retake && draftId) {
             if (await saved.update({ answers: {}, clips: {} }))
               await Promise.all(Object.values(clips).map(dropClip));
           }
-          reset(next);
-          setPaper(work.paper);
+          clearFeedback();
+          setPracticeAnswers({});
+          setSampleOpen(false);
+          setPage(0);
+          setPaper({ ...work.paper, blocks });
           setSession(newId());
-          setPart(next.part);
           draft.current = null;
         } finally {
           if (live.current) setPreparing(false);
         }
       },
-      ' Bạn có thể làm bài luyện hiện tại hoặc mở đề đã lưu trong lúc chờ.',
+      ' Bạn có thể mở một đề đã lưu trong lúc chờ.',
     );
   }
   async function run(label: string, work: () => Promise<void>, quotaHint = '') {
@@ -217,6 +227,7 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
           </>
         )}
         <Btn label="Xem lại bài làm" onPress={() => setGrade(null)} />
+        {!publication && <Btn label="Danh sách đề" onPress={leavePaper} disabled={!!busy} />}
       </View>
     );
   return (
@@ -226,7 +237,7 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
         value={source}
         onChange={(v) => {
           if (lock.current || recording || v === source) return;
-          clearFeedback();
+          leavePaper();
           setSource(v);
         }}
       />
@@ -235,11 +246,9 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
           items={options.map((l) => l.part)}
           value={part}
           onChange={(p) => {
-            if (lock.current || recording) return;
+            if (lock.current || recording || p === part) return;
             setPart(p);
-            setPaper(null);
-            draft.current = null;
-            reset(options.find((l) => l.part === p)!.sample);
+            leavePaper();
           }}
         />
       )}
@@ -279,32 +288,65 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
                 {exam} · {skill}
                 {paper ? ' · Mã đề ' + paper.code : ''}
               </T>
-              <Btn
-                small
-                icon={Sparkles}
-                label={draft.current ? 'Tiếp tục chuẩn bị bài' : 'Tạo bài mới với AI'}
-                disabled={!!busy || !!recording}
-                onPress={() => void openPaper()}
-              />
+              {inExercise ? (
+                <Btn
+                  small
+                  label="Danh sách đề"
+                  disabled={!!busy || !!recording}
+                  onPress={leavePaper}
+                />
+              ) : (
+                <Btn
+                  small
+                  icon={Sparkles}
+                  label={draft.current ? 'Tiếp tục chuẩn bị bài' : 'Tạo bài mới với AI'}
+                  disabled={!!busy || !!recording}
+                  onPress={() => void openPaper()}
+                />
+              )}
             </View>
           )}
-          {!publication && (
+          {!inExercise && (
             <PaperShelf
+              key={part}
               kind="practice"
               exam={exam}
               mode={skill}
+              part={part}
+              previousSample={
+                previousSample
+                  ? {
+                      title: 'Tiếp tục bài đã lưu · ' + lesson.sample.title,
+                      open: () => setSampleOpen(true),
+                    }
+                  : undefined
+              }
               open={(p) => void openPaper(p)}
               disabled={!!busy || !!recording}
               version={version}
             />
           )}
-          {!preparing && (
+          {inExercise && !preparing && (
             <>
+              {paper && paper.blocks.length > 1 && (
+                <View style={[s.wrap, { justifyContent: 'space-between' }]}>
+                  <Btn small label="Câu trước" disabled={!page} onPress={() => setPage(page - 1)} />
+                  <T weight="strong">
+                    Câu {page + 1} / {paper.blocks.length}
+                  </T>
+                  <Btn
+                    small
+                    label="Câu sau"
+                    disabled={page + 1 === paper.blocks.length}
+                    onPress={() => setPage(page + 1)}
+                  />
+                </View>
+              )}
               <Exercise
-                key={publication?.id ?? session + part + block.title}
+                key={publication?.id ?? session + part + page}
                 hideHeading={!!publication}
                 block={block}
-                prefix="0"
+                prefix={String(page)}
                 sessionId={
                   paper && !publication
                     ? paper.code + '-' + session
@@ -313,7 +355,9 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
                 first={
                   exam === 'IELTS' && skill === 'Listening'
                     ? (Number(part.slice(-1)) - 1) * 10 + 1
-                    : 1
+                    : 1 +
+                      (paper?.blocks.slice(0, page).reduce((n, b) => n + b.questions.length, 0) ??
+                        0)
                 }
                 answers={answers}
                 change={(id, v) => {

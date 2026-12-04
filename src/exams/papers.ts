@@ -138,8 +138,8 @@ export async function fillPaper(
       let block: Block;
       try {
         let photo = spec.photo ?? spec.lesson.sample.photo;
-        if (photo != null && paper.kind === 'practice') {
-          const last = related.find((b) => b.photo != null)?.photo;
+        if (photo != null && spec.photo == null && paper.kind === 'practice') {
+          const last = paper.blocks[i - 1]?.photo ?? related.find((b) => b.photo != null)?.photo;
           if (last != null) photo = (last + 1) % photos.length;
         }
         block = await generate(paper.exam, { ...spec, photo }, context, signal);

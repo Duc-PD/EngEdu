@@ -99,13 +99,12 @@ test('Oxford, grammar quiz and practice are reachable on a phone', async ({ page
   await page.getByRole('button', { name: 'works', exact: true }).first().click();
   await expect(page.getByText(/Chính xác. Chủ ngữ số ít/)).toBeVisible();
   await page.getByRole('tab', { name: 'IELTS', exact: true }).click();
-  await page.getByRole('button', { name: 'Xem transcript' }).click();
-  await expect(page.getByText(/the Saturday class is full/i)).toBeVisible();
-  await page.getByRole('radio', { name: 'Materials' }).click();
-  await page.getByRole('button', { name: 'Kiểm tra đáp án' }).click();
-  await expect(page.getByText(/Chính xác. Người tiếp tân/)).toBeVisible();
+  await expect(page.getByText(/Chưa có đề cho phần này/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tạo bài mới với AI' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Xem transcript' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'TOEIC', exact: true }).click();
-  await expect(page.getByRole('img', { name: 'Ảnh cho câu hỏi' })).toBeVisible();
+  await expect(page.getByText(/Chưa có đề cho phần này/)).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Ảnh cho câu hỏi' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Kiểm tra', exact: true }).click();
   await page.getByRole('tab', { name: 'Full-Format L&R' }).click();
   await expect(page.getByText('120 phút · 200 câu')).toBeVisible();
@@ -268,7 +267,8 @@ test('TOEIC Full-Format locks Listening at 45 minutes and persists the scaled re
     const options = data.part === 'Part 2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
     const block = JSON.parse(data.context).block;
     const source = Array.from({ length: count }, (_, i) =>
-      options.map((label) => label + '. ' + block + 'parcel' + i + label).join(' '),
+      (data.part === 'Part 2' ? 'Mia: Who delivered parcel ' + i + '?\nBen: ' : '') +
+        options.map((label) => label + '. ' + block + 'parcel' + i + label).join(' '),
     ).join('\n');
     await r.fulfill(
       ai({

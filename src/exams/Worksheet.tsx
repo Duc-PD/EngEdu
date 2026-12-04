@@ -38,7 +38,66 @@ function Radio({ active }: { active: boolean }) {
     </View>
   );
 }
-export default function Worksheet({
+export default function Worksheet(props: Props) {
+  if (props.listening && props.block.part === 'Part 2') return <ResponseSheet {...props} />;
+  return <StandardWorksheet {...props} />;
+}
+
+function ResponseSheet({
+  block,
+  prefix,
+  first = 1,
+  answers,
+  change,
+  exam = false,
+  locked,
+  review,
+}: Props) {
+  return (
+    <View style={w.shell}>
+      <ListeningPlayer text={block.material} exam={exam} sourceUri={block.audioRef} />
+      <View style={w.content}>
+        {block.questions.map((q, i) => {
+          const id = prefix + '.' + i;
+          const number = first + i;
+          const selected = answers[id] ?? '';
+          return (
+            <View key={id} style={{ gap: 4 }}>
+              <View style={s.row}>
+                <Badge n={number} />
+                {q.options.slice(0, 3).map((value, j) => {
+                  const letter = String.fromCharCode(65 + j);
+                  return (
+                    <Pressable
+                      key={letter}
+                      accessibilityRole="radio"
+                      accessibilityLabel={'Câu ' + number + ' · ' + letter}
+                      accessibilityState={{ checked: selected === value, disabled: locked }}
+                      disabled={locked}
+                      onPress={() => change(id, value)}
+                      style={[s.row, { padding: 10 }]}
+                    >
+                      <Radio active={selected === value} />
+                      <T>{letter}</T>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {review && (
+                <T size={13} color={correct(selected, q.answer) ? c.teal : '#905A23'}>
+                  {correct(selected, q.answer) ? 'Chính xác. ' : 'Đáp án: ' + q.answer + '. '}
+                  {q.explanation}
+                </T>
+              )}
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function StandardWorksheet({
   block,
   prefix,
   first = 1,

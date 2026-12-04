@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { seedProductivePaper } = require('./practice-fixture.cjs');
 const tab = (p, name) => p.getByRole('tab', { name, exact: true }).last().click();
 const btn = (p, name) => p.getByRole('button', { name, exact: true });
 const reply = (data) => ({ json: { choices: [{ message: { content: JSON.stringify(data) } }] } });
@@ -82,11 +83,13 @@ test('TOEIC writing practice restores the answer after a quota error and reload'
   page,
 }) => {
   const sentence = 'The visitors are waiting in a line.';
+  const code = await seedProductivePaper(page, 'TOEIC', 'Writing');
   await page.route('**/v1/chat/completions', (r) => r.fulfill(limited));
   async function practice() {
     await page.goto('/');
     await tab(page, 'TOEIC');
     await tab(page, 'Writing');
+    await page.getByRole('button', { name: new RegExp(code) }).click();
   }
   await practice();
   await page.getByRole('textbox').fill(sentence);
@@ -100,6 +103,18 @@ test('a saved speaking recording can be transcribed and graded after quota retur
   page,
 }) => {
   let available = false;
+  await page.addInitScript(() => {
+    const key = 'user:test-student:engedu:published:work:practice:IELTS:Speaking:Part 1';
+    if (!localStorage.getItem(key))
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          context: '',
+          answers: { '0.0': 'My earlier draft.' },
+          clips: {},
+        }),
+      );
+  });
   await page.route('**/v1/audio/transcriptions', (r) =>
     r.fulfill(available ? { json: { text: 'I enjoy cycling.' } } : limited),
   );
@@ -122,9 +137,10 @@ test('a saved speaking recording can be transcribed and graded after quota retur
     await page.goto('/');
     await tab(page, 'IELTS');
     await tab(page, 'Speaking');
+    await page.getByRole('button', { name: /Tiếp tục bài đã lưu/ }).click();
   }
   await practice();
-  await btn(page, 'Ghi câu trả lời').click();
+  await btn(page, 'Ghi lại').click();
   await page.waitForTimeout(600);
   await btn(page, 'Kết thúc ghi âm').click();
   await expect(page.getByText(/thử lại sau 2 phút/)).toBeVisible();

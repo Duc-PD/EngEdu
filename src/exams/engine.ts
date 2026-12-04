@@ -17,6 +17,17 @@ export type Spec = {
   part?: string;
   optionCount?: number;
 };
+export function practicePlan(exam: Exam, lesson: Lesson): Spec[] {
+  if (exam === 'TOEIC' && lesson.skill === 'Listening' && lesson.part === 'Part 1') {
+    return Array.from({ length: 6 }, () => ({ lesson, count: 1 }));
+  }
+  if (exam === 'TOEIC' && lesson.skill === 'Listening' && lesson.part === 'Part 2') {
+    return [{ lesson, count: 10 }];
+  }
+  if (lesson.skill === 'Speaking' || lesson.skill === 'Writing') return [{ lesson, count: 1 }];
+  if (exam === 'IELTS' && lesson.skill === 'Listening') return [{ lesson, count: 10 }];
+  return [{ lesson, count: lesson.part === 'Part 6' ? 4 : 3 }];
+}
 export const modes: Record<Exam, string[]> = {
   IELTS: ['Listening', 'Speaking', 'Reading', 'Writing'],
   TOEIC: ['Mini-Test L&R', 'Full-Format L&R', 'Speaking', 'Writing'],
@@ -143,7 +154,7 @@ export async function generate(exam: Exam, spec: Spec, context = '', signal?: Ab
       'Order answers chronologically. Write natural spoken English with contractions, realistic rephrasing and occasional self-correction. Keep stage directions, answer keys and question explanations out of the recording. ';
     if (lesson.part === 'Part 2')
       format +=
-        'For each stimulus give a natural question or statement from one speaker, then three replies from the other, labelled A., B., C. Show only the letters A, B, C in options. ';
+        'For each item, put the complete spoken question or statement on its own line before the replies. Start the three spoken replies on the following line, labelled A., B., C. Use only the letters A, B, C in options. ';
     if (lesson.part === 'Part 1')
       format +=
         'Put the four descriptions in material, labelled A. through D. Return only the letters A, B, C, D in options. ';
@@ -240,6 +251,21 @@ function normalizeSpokenOptions(block: Block, count: number) {
   for (const [n, q] of block.questions.entries()) {
     if (!Array.isArray(q?.options) || q.options.length !== count || typeof q.answer !== 'string')
       return false;
+    if (count === 3) {
+      const lastReply = n ? matches[n * count - 1] : undefined;
+      const beforeA = block.material.slice(
+        lastReply ? lastReply.index! + lastReply[0].length : 0,
+        matches[n * count].index,
+      );
+      const lines = beforeA.trim().split(/\r?\n/);
+      // From the second item on, the first line still belongs to the previous C reply.
+      const stimulus = lines
+        .slice(lastReply ? 1 : 0)
+        .map((line) => line.replace(/^\s*[A-Za-z][\w '-]*:\s*/, '').trim())
+        .filter((line) => !/^(?:(?:question|number|item)\s+)?\d+[.:)]?$/i.test(line))
+        .join(' ');
+      if (!/[a-z]/i.test(stimulus)) return false;
+    }
     const letters = Array.from({ length: count }, (_, i) => String.fromCharCode(65 + i));
     let valid = true;
     const texts = q.options.map((opt, i) => {
@@ -257,7 +283,11 @@ function normalizeSpokenOptions(block: Block, count: number) {
       if (label && label[1] !== letter) valid = false;
       const text = plain(label ? opt.slice(label[0].length) : opt);
       const spoken = plain(
-        block.material.slice(token.index! + token[0].length, matches[n * count + i + 1]?.index),
+        block.material
+          .slice(token.index! + token[0].length, matches[n * count + i + 1]?.index)
+          .trim()
+          .split(/\r?\n/)[0]
+          .replace(/^[A-Za-z][\w '-]*:\s*/, ''),
       );
       if (!spoken || (opt.trim() !== letter && (!text || !(spoken + ' ').startsWith(text + ' '))))
         valid = false;

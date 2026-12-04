@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { seedPaper, seedProductivePaper } = require('./practice-fixture.cjs');
+const { recording } = require('./listening-fixture.cjs');
 const jsonReply = (value) => ({
   json: { choices: [{ message: { content: JSON.stringify(value) } }] },
 });
@@ -8,9 +10,55 @@ test.beforeEach(async ({ page }) => {
 test('Reading matrix, mobile navigation and the Section 4 audio worksheet', async ({
   page,
 }, info) => {
+  const reading = await seedPaper(page, 'IELTS', 'Reading', {
+    part: 'Matching Information',
+    title: 'Cooling the city, one roof at a time',
+    material:
+      'A. Planners chose a school.\nB. Staff measured water.\nC. Trees provided shade.\nD. Schools shared sensors.',
+    questions: [
+      {
+        kind: 'choice',
+        prompt: 'Which paragraph mentions sharing equipment?',
+        options: ['A', 'B', 'C', 'D'],
+        answer: 'D',
+        explanation: 'Đoạn D nói về thiết bị.',
+      },
+    ],
+  });
+  const words = [
+    'shade',
+    'bench',
+    'dawn',
+    'pavement',
+    'wind',
+    'canopy',
+    'tanks',
+    'mulch',
+    'garden',
+    'Friday',
+  ];
+  const listening = await seedPaper(page, 'IELTS', 'Listening', {
+    part: 'Section 4',
+    title: 'City observations',
+    material: (words.join('. ') + '. ').repeat(10),
+    questions: words.map((answer, i) => ({
+      kind: 'gap',
+      prompt: 'Observation ' + (i + 1) + ': ___',
+      options: [],
+      answer,
+      explanation: 'Học sinh ghi số liệu quan sát được.',
+    })),
+  });
+  await page.route('**/v1/audio/speech', (r) =>
+    r.fulfill({
+      contentType: 'application/octet-stream',
+      body: recording(r.request().postDataJSON().input),
+    }),
+  );
   await page.goto('/');
   await page.getByRole('tab', { name: 'IELTS', exact: true }).click();
   await page.getByRole('tab', { name: 'Reading', exact: true }).click();
+  await page.getByRole('button', { name: new RegExp(reading) }).click();
   await expect(page.getByText('Cooling the city, one roof at a time')).toBeVisible();
   await page.getByRole('radio', { name: 'Câu 1 · D', exact: true }).click();
   await page.getByRole('button', { name: 'Ghi chú', exact: true }).click();
@@ -24,6 +72,7 @@ test('Reading matrix, mobile navigation and the Section 4 audio worksheet', asyn
   await expect(page.getByRole('radio', { name: 'Câu 1 · D', exact: true })).toBeChecked();
   await page.getByRole('tab', { name: 'Listening', exact: true }).click();
   await page.getByRole('tab', { name: 'Section 4', exact: true }).click();
+  await page.getByRole('button', { name: new RegExp(listening) }).click();
   await expect(page.getByText('Questions 31–40')).toBeVisible();
   await page.getByRole('textbox', { name: /Câu 31 ·/ }).fill('shade');
   await page.getByRole('button', { name: 'Nghe bài', exact: true }).click();
@@ -35,7 +84,7 @@ test('Reading matrix, mobile navigation and the Section 4 audio worksheet', asyn
   await page.getByRole('button', { name: 'Đến câu 40' }).click();
   await page.getByRole('textbox', { name: /Câu 40 ·/ }).fill('Friday');
   await page.getByRole('button', { name: 'Kiểm tra đáp án' }).click();
-  await expect(page.getByText(/Chính xác. Học sinh ghi số liệu/)).toBeVisible();
+  await expect(page.getByText(/Chính xác. Học sinh ghi số liệu/)).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 for (const accent of ['Anh–Mỹ', 'Anh–Anh']) {
@@ -141,6 +190,7 @@ for (const [exam, skill, score] of [
     exam + ' ' + skill + ' displays a score, a quoted correction and the reason after completion',
     async ({ page }) => {
       const answer = 'She go to work every day.';
+      const code = await seedProductivePaper(page, exam, skill);
       const feedback = {
         score,
         summary: 'Ý chính rõ ràng.',
@@ -165,6 +215,7 @@ for (const [exam, skill, score] of [
       await page.goto('/');
       await page.getByRole('tab', { name: exam, exact: true }).click();
       await page.getByRole('tab', { name: skill, exact: true }).click();
+      await page.getByRole('button', { name: new RegExp(code) }).click();
       if (skill === 'Speaking') {
         await page.getByRole('button', { name: 'Ghi câu trả lời' }).click();
         await page.waitForTimeout(700);

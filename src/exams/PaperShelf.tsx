@@ -10,6 +10,8 @@ export function PaperShelf({
   exam,
   kind,
   mode,
+  part,
+  previousSample,
   open,
   disabled,
   version,
@@ -17,13 +19,15 @@ export function PaperShelf({
   exam: Exam;
   kind: Paper['kind'];
   mode: string;
+  part?: string;
+  previousSample?: { title: string; open: () => void };
   open: (p: Paper) => void;
   disabled: boolean;
   version: number;
 }) {
   const storage = useUserStorage();
-  const [shown, show] = useState(false),
-    [papers, setPapers] = useState<Paper[]>([]),
+  const [shown, show] = useState(kind === 'practice'),
+    [papers, setPapers] = useState<Paper[] | null>(null),
     [query, setQuery] = useState(''),
     [error, setError] = useState('');
   useEffect(() => {
@@ -32,7 +36,11 @@ export function PaperShelf({
       listPapers(storage, exam)
         .then((all) => {
           if (live) {
-            setPapers(all.filter((p) => p.kind === kind && p.mode === mode));
+            setPapers(
+              all.filter(
+                (p) => p.kind === kind && p.mode === mode && (!part || p.blocks[0]?.part === part),
+              ),
+            );
             setError('');
           }
         })
@@ -42,27 +50,52 @@ export function PaperShelf({
     return () => {
       live = false;
     };
-  }, [exam, kind, mode, shown, version]);
-  const found = papers.filter((p) =>
+  }, [storage, exam, kind, mode, part, shown, version]);
+  const found = (papers ?? []).filter((p) =>
     (p.code + ' ' + p.blocks[0].title).toLowerCase().includes(query.toLowerCase().trim()),
   );
+  const showSample = previousSample?.title.toLowerCase().includes(query.trim().toLowerCase());
   return (
     <View style={s.card}>
-      <Btn small label={shown ? 'Đóng kho đề' : 'Đề đã lưu'} onPress={() => show(!shown)} />
+      {kind === 'practice' ? (
+        <T weight="strong">Danh sách đề · {part}</T>
+      ) : (
+        <Btn small label={shown ? 'Đóng kho đề' : 'Đề đã lưu'} onPress={() => show(!shown)} />
+      )}
       {shown && (
         <>
-          <Field
-            accessibilityLabel="Tìm mã đề hoặc tên bài"
-            placeholder="Tìm mã đề hoặc tên bài…"
-            value={query}
-            onChangeText={setQuery}
-          />
+          {(kind === 'test' || !!papers?.length || previousSample) && (
+            <Field
+              accessibilityLabel="Tìm mã đề hoặc tên bài"
+              placeholder="Tìm mã đề hoặc tên bài…"
+              value={query}
+              onChangeText={setQuery}
+            />
+          )}
           <Notice message={error} />
-          {!found.length && <T color={c.muted}>Chưa có đề phù hợp trong mục này.</T>}
+          {!error && papers === null && <T color={c.muted}>Đang tải danh sách đề…</T>}
+          {!error && papers && !found.length && !showSample && (
+            <T color={c.muted}>
+              {kind === 'practice' && !papers.length && !previousSample
+                ? 'Chưa có đề cho phần này. Hãy tạo đề mới để bắt đầu.'
+                : 'Chưa có đề phù hợp trong mục này.'}
+            </T>
+          )}
+          {previousSample && showSample && (
+            <Btn label={previousSample.title} disabled={disabled} onPress={previousSample.open} />
+          )}
           {found.map((p) => (
             <Btn
               key={p.code}
-              label={p.code + ' · ' + (kind === 'test' ? p.mode + ' · ' : '') + p.blocks[0].title}
+              label={
+                kind === 'test'
+                  ? [p.code, p.mode, p.blocks[0].title].join(' · ')
+                  : [
+                      p.code,
+                      p.blocks[0].title,
+                      p.blocks.reduce((n, b) => n + b.questions.length, 0) + ' câu',
+                    ].join(' · ')
+              }
               disabled={disabled}
               onPress={() => open(p)}
             />
