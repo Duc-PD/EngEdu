@@ -77,6 +77,8 @@ export function GoogleAccount({
   const id = info?.user?.id;
   const storage = useMemo(() => (id ? storageFor(id) : null), [id]);
   const selecting = !!id && !info?.ready && !!info?.canProvision;
+  const reference = project.trim();
+  const selectedProject = list.find((p) => p.id === reference || p.number === reference);
   useEffect(() => {
     let live = true;
     setList([]);
@@ -87,10 +89,15 @@ export function GoogleAccount({
           if (live) {
             setList(r.projects);
             setNext(r.next || '');
+            if (r.projects.length === 1 && !r.next)
+              setProject((current) => current || r.projects[0].number);
           }
         })
         .catch(() => {
-          if (live) setError('Có thể nhập số dự án nếu danh sách chưa tải được.');
+          if (live)
+            setError(
+              'Chưa tải được danh sách dự án. Bạn có thể nhập Project number trong Google Cloud để kết nối.',
+            );
         });
     return () => {
       live = false;
@@ -205,7 +212,7 @@ export function GoogleAccount({
                   key={p.number}
                   small
                   label={p.label + ' · ' + p.id}
-                  variant={project === p.number ? 'soft' : 'neutral'}
+                  variant={selectedProject?.number === p.number ? 'soft' : 'neutral'}
                   disabled={!!busy}
                   onPress={() => setProject(p.number)}
                 />
@@ -227,9 +234,10 @@ export function GoogleAccount({
                 />
               )}
               <Field
-                accessibilityLabel="Số dự án Google Cloud"
-                placeholder="Số dự án Google Cloud"
-                keyboardType="number-pad"
+                accessibilityLabel="Project ID hoặc Project number"
+                placeholder="Project ID hoặc Project number"
+                autoCapitalize="none"
+                autoCorrect={false}
                 value={project}
                 onChangeText={setProject}
                 editable={!busy}
@@ -242,10 +250,14 @@ export function GoogleAccount({
               <Btn
                 variant="main"
                 label="Kết nối dự án và tạo khóa"
-                disabled={!!busy || !/^[1-9]\d{0,19}$/.test(project)}
+                disabled={!!busy || !reference}
                 onPress={() =>
                   void run('Đang chuẩn bị khóa Gemini…', async () =>
-                    accept(await accountRequest<AccountState>('provision', { project })),
+                    accept(
+                      await accountRequest<AccountState>('provision', {
+                        project: selectedProject?.number ?? reference,
+                      }),
+                    ),
                   )
                 }
               />

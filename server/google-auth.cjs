@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomBytes, createHash } = require('node:crypto');
-const { studentKey, listProjects, denied } = require('./student-key.cjs');
+const { studentKey, listProjects, resolveProjectNumber, denied } = require('./student-key.cjs');
 const prefix = '/engedu-api/v1/auth';
 const scope = 'https://www.googleapis.com/auth/cloud-platform';
 const minute = 60000;
@@ -288,19 +288,19 @@ async function auth(req, res, route) {
   if (route === '/auth/projects' && method === 'GET')
     return respond(res, 200, await listProjects(s.grant, url.searchParams.get('pageToken')));
   if (route === '/auth/provision' && method === 'POST') {
-    const { project } = await jsonBody(req);
-    if (typeof project !== 'string' || !/^[1-9]\d{0,19}$/.test(project))
-      throw denied(400, 'Số dự án không hợp lệ.');
+    const body = await jsonBody(req);
     if (s.busy) throw denied(409, 'Đang kết nối dự án của bạn.');
     s.busy = true;
     try {
+      const signal = AbortSignal.timeout(90000);
+      const project = await resolveProjectNumber(body.project, s.grant, signal);
       const key = await studentKey({
         token: s.grant,
         sub: s.sub,
         clientId: config().id,
         project,
         create: true,
-        signal: AbortSignal.timeout(90000),
+        signal,
       });
       if (s.until <= Date.now()) throw denied(401, 'Phiên học đã kết thúc.');
       remember(s.sub, project);

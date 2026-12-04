@@ -3,6 +3,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const api = 'https://apikeys.googleapis.com/v2/';
 const usage = 'https://serviceusage.googleapis.com/v1/';
 const gemini = 'generativelanguage.googleapis.com';
+const projectNumberPattern = /^[1-9]\d{0,19}$/;
 const denied = (status, message) => Object.assign(new Error(message), { status });
 
 async function google(url, token, project, payload, signal) {
@@ -18,6 +19,22 @@ async function google(url, token, project, payload, signal) {
     body: JSON.stringify(payload),
   });
   if (!r.ok) {
+    if (r.status === 403) {
+      const fault = await r.json().catch(() => null);
+      const disabled = fault?.error?.details?.find(
+        (detail) => detail.reason === 'SERVICE_DISABLED',
+      );
+      if (disabled?.metadata?.service === 'serviceusage.googleapis.com')
+        throw denied(
+          403,
+          'Hãy bật Service Usage API trong dự án Google Cloud đã chọn, đợi dịch vụ kích hoạt rồi thử kết nối lại.',
+        );
+      if (disabled?.metadata?.service === 'cloudresourcemanager.googleapis.com')
+        throw denied(
+          403,
+          'Chưa bật Cloud Resource Manager API cho ứng dụng. Bạn có thể nhập số dự án (Project number) để tiếp tục.',
+        );
+    }
     const messages = {
       401: 'Quyền Google đã hết hạn. Hãy đăng nhập lại.',
       403: 'Google từ chối thao tác. Hãy kiểm tra quyền quản lý API Keys, Service Usage và trạng thái xác minh của dự án.',
@@ -28,6 +45,29 @@ async function google(url, token, project, payload, signal) {
     throw denied(r.status, messages[r.status] || 'Google Cloud chưa hoàn thành yêu cầu.');
   }
   return r.json();
+}
+async function resolveProjectNumber(input, token, signal) {
+  const reference = typeof input === 'string' ? input.trim() : '';
+  if (projectNumberPattern.test(reference)) return reference;
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(reference))
+    throw denied(
+      400,
+      'Hãy nhập Project ID hoặc Project number trong phần thông tin dự án Google Cloud.',
+    );
+  const project = await google(
+    'https://cloudresourcemanager.googleapis.com/v1/projects/' + reference,
+    token,
+    null,
+    undefined,
+    signal,
+  );
+  if (
+    project.projectId !== reference ||
+    project.lifecycleState !== 'ACTIVE' ||
+    !projectNumberPattern.test(project.projectNumber)
+  )
+    throw denied(400, 'Không tìm thấy dự án Google Cloud đang hoạt động với ID này.');
+  return project.projectNumber;
 }
 async function finishOperation(base, op, token, project, signal) {
   while (!op.done) {
@@ -59,7 +99,7 @@ async function listProjects(token, pageToken) {
   };
 }
 async function studentKey({ token, sub, clientId, project, create, signal }) {
-  if (!/^[1-9]\d{0,19}$/.test(project))
+  if (!projectNumberPattern.test(project))
     throw denied(400, 'Hãy chọn dự án hoặc nhập số dự án Google Cloud.');
   const parent = 'projects/' + project;
   const keys = parent + '/locations/global/keys';
@@ -133,4 +173,4 @@ async function studentKey({ token, sub, clientId, project, create, signal }) {
     throw denied(502, 'Google chưa trả về khóa cho dự án.');
   return result.keyString;
 }
-module.exports = { studentKey, listProjects, denied };
+module.exports = { studentKey, listProjects, resolveProjectNumber, denied };

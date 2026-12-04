@@ -57,7 +57,17 @@ test('Google consent, project selection, unique learner keys, reuse, isolation a
         email: identified + '@example.test',
         email_verified: true,
       });
-    if (url.host === 'cloudresourcemanager.googleapis.com')
+    if (
+      url.host === 'cloudresourcemanager.googleapis.com' &&
+      url.pathname === '/v1/projects/test-a'
+    ) {
+      assert.equal(token, 'access-a');
+      return Response.json({ projectId: 'test-a', projectNumber: '100', lifecycleState: 'ACTIVE' });
+    }
+    if (
+      url.host === 'cloudresourcemanager.googleapis.com' &&
+      url.pathname === '/v3/projects:search'
+    )
       return Response.json({
         projects: [
           { name: 'projects/100', state: 'ACTIVE', projectId: 'test-a', displayName: 'Practice' },
@@ -143,10 +153,10 @@ test('Google consent, project selection, unique learner keys, reuse, isolation a
     (await (await req('/auth/projects', undefined, a, headerA)).json()).projects[0].number,
     '100',
   );
-  assert.equal(
-    (await (await req('/auth/provision', { project: '100' }, a, headerA)).json()).ready,
-    true,
-  );
+  assert.equal((await req('/auth/provision', { project: 'bad project' }, a, headerA)).status, 400);
+  const byId = await (await req('/auth/provision', { project: ' test-a ' }, a, headerA)).json();
+  assert.equal(byId.ready, true);
+  assert.equal(byId.project, '100');
   const b = await login('b');
   assert.equal(
     (await (await req('/auth/provision', { project: '100' }, b, headerB)).json()).ready,
