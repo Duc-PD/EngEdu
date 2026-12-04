@@ -7,12 +7,10 @@ import { Btn, IconBtn, Notice, s, T, useSettings } from './ui';
 export function GrammarAudio({
   text,
   label,
-  partOfSpeech,
   compact,
 }: {
   text: string;
   label: string;
-  partOfSpeech?: string;
   compact?: boolean;
 }) {
   const { language, rate } = useSettings();
@@ -28,7 +26,7 @@ export function GrammarAudio({
         void stopSpeech();
       }
     };
-  }, [text, partOfSpeech, language, rate]);
+  }, [text, language, rate]);
 
   function press() {
     if (active.current) {
@@ -42,7 +40,7 @@ export function GrammarAudio({
     void say(text, {
       language,
       rate,
-      style: { kind: 'grammar', partOfSpeech },
+      style: 'grammar',
       onStart: () => setStatus('playing'),
       onError: fail,
       onEnd: () => {
@@ -54,7 +52,7 @@ export function GrammarAudio({
   }
   const icon = status === 'loading' ? Hourglass : status === 'playing' ? Square : Volume2;
   const action =
-    status === 'loading' ? 'Hủy tải giọng đọc' : status === 'playing' ? 'Dừng đọc' : label;
+    status === 'loading' ? 'Hủy đọc' : status === 'playing' ? 'Dừng đọc' : label;
   return (
     <View>
       {compact ? (

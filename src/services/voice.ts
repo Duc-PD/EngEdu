@@ -32,7 +32,7 @@ export async function say(
   }: {
     rate?: number;
     language?: string;
-    style?: NarrationStyle;
+    style?: NarrationStyle | 'grammar';
     onStart?: () => void;
     onEnd?: () => void;
     onError?: () => void;
@@ -96,6 +96,7 @@ export async function say(
     Speech.speak(chunks[index++], {
       language,
       rate,
+      pitch: style === 'grammar' ? 1.08 : 1,
       voice,
       onStart,
       onDone: next,
@@ -119,8 +120,9 @@ export async function say(
           /natural|neural|premium|enhanced/i.test(v.name),
       ) *
         7;
-    if (typeof style === 'object' || (style === 'chat' && language === 'en-GB')) {
+    if (style === 'grammar' || (style === 'chat' && language === 'en-GB')) {
       const quality = (v: Speech.Voice) =>
+        Number(style === 'grammar' && 'localService' in v && v.localService === true) * 4 +
         Number(/natural|neural|premium/i.test(v.name + ' ' + v.identifier)) * 2 +
         Number(v.quality === Speech.VoiceQuality.Enhanced);
       voice = voices
@@ -137,7 +139,7 @@ export async function say(
     }
     if (playback === id && !finished) next();
   };
-  if (style) {
+  if (style && style !== 'grammar') {
     try {
       const audio = await loadNarration(text, language, style, controller.signal);
       if (finished || playback !== id) {

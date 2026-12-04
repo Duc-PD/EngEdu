@@ -201,11 +201,7 @@ export default function Grammar() {
             <T color={c.muted}>
               {selected[1]} · {selected[2]} · {selected[5]}
             </T>
-            <GrammarAudio
-              label="Nghe phát âm"
-              text={String(selected[0])}
-              partOfSpeech={String(selected[1])}
-            />
+            <GrammarAudio label="Nghe phát âm" text={String(selected[0])} />
             <T>{selected[6]}</T>
             <SpokenExample text={String(selected[7])} />
             <Btn

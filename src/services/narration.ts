@@ -79,7 +79,7 @@ export async function loadNarration(
   style: NarrationStyle,
   signal: AbortSignal,
 ): Promise<Narration> {
-  const bundled = recordingFor(text, language, typeof style === 'object');
+  const bundled = recordingFor(text, language);
   if (bundled) return { source: bundled, release: () => {} };
   const key = JSON.stringify([text, language, style]);
   let audio = cache.get(key);

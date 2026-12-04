@@ -1,18 +1,49 @@
 const { test, expect } = require('@playwright/test');
-const { recording } = require('./listening-fixture.cjs');
 
 const tab = (page, name) => page.getByRole('tab', { name, exact: true });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
-test('Grammar reads the selected word sense, phrase and question in the chosen accent', async ({
+test('Grammar reads words, examples and phrases with device speech at a slightly higher pitch', async ({
   page,
 }) => {
   const requests = [];
   await page.route('**/v1/audio/speech', (route) => {
-    const body = route.request().postDataJSON();
-    requests.push(body);
-    return route.fulfill({ contentType: 'application/octet-stream', body: recording(body.input) });
+    requests.push(route.request().url());
+    return route.abort();
   });
+  await page.addInitScript(() => {
+    const voices = [
+      { lang: 'en-US', voiceURI: 'Natural US online', localService: false },
+      { lang: 'en-US', voiceURI: 'US device', localService: true },
+      { lang: 'en-GB', voiceURI: 'UK device', localService: true },
+    ].map((voice) => ({ ...voice, name: voice.voiceURI }));
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+      value: class {},
+    });
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: {
+        cancel() {},
+        getVoices: () => voices,
+        speak(utterance) {
+          const { text, pitch, rate, lang, voice } = utterance;
+          window.lastSpeech = { text, pitch, rate, lang, voice: voice?.name };
+          utterance.onstart({});
+        },
+      },
+    });
+  });
+  async function expectSpeech(text, lang = 'en-US', rate = 1) {
+    await expect(button(page, 'Dừng đọc')).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => window.lastSpeech))
+      .toEqual({
+        text,
+        lang,
+        rate,
+        pitch: 1.08,
+        voice: lang === 'en-GB' ? 'UK device' : 'US device',
+      });
+  }
   await page.goto('/');
   await tab(page, 'Grammar').click();
   await tab(page, 'A2').click();
@@ -20,39 +51,30 @@ test('Grammar reads the selected word sense, phrase and question in the chosen a
   for (const pos of ['noun', 'verb']) {
     await page.getByRole('button', { name: new RegExp('^record ' + pos + ' ') }).click();
     await button(page, 'Nghe phát âm').click();
-    await expect(button(page, 'Dừng đọc')).toBeVisible();
-    expect(requests.at(-1)).toMatchObject({ input: 'record', voiceProfile: 'grammar-en-US' });
-    expect(requests.at(-1).instructions).toContain('as a ' + pos);
+    await expectSpeech('record');
     await button(page, 'Danh sách từ').click();
   }
   await tab(page, 'Ngữ pháp').click();
   await button(page, 'Hiện tại đơn').click();
   await button(page, 'Nghe câu khẳng định').click();
-  await expect(button(page, 'Dừng đọc')).toBeVisible();
-  expect(requests).toHaveLength(2);
+  await expectSpeech('My train leaves at eight every morning.');
   await button(page, 'Nghe câu nghi vấn').click();
-  await expect(button(page, 'Dừng đọc')).toBeVisible();
-  expect(requests.at(-1).input).toBe('Does your train leave at eight?');
+  await expectSpeech('Does your train leave at eight?');
   await button(page, 'Dừng đọc').click();
-  await button(page, 'Nghe câu nghi vấn').click();
-  await expect(button(page, 'Dừng đọc')).toBeVisible();
-  expect(requests).toHaveLength(3);
+  await expect(button(page, 'Nghe câu nghi vấn')).toBeVisible();
   await button(page, 'Cài đặt âm thanh').click();
   await tab(page, 'Anh–Anh').click();
+  await tab(page, '0.8x').click();
   await button(page, 'Xong').click();
   await button(page, 'Nghe câu nghi vấn').click();
-  await expect(button(page, 'Dừng đọc')).toBeVisible();
-  expect(requests).toHaveLength(3);
-  await button(page, 'Nghe câu khẳng định').click();
-  await expect(button(page, 'Dừng đọc')).toBeVisible();
-  expect(requests.at(-1).voiceProfile).toBe('grammar-en-GB');
+  await expectSpeech('Does your train leave at eight?', 'en-GB', 0.8);
   await tab(page, 'Cụm từ').click();
   await page.getByRole('textbox', { name: 'Tìm cụm từ' }).fill('khoi sac');
   const item = page.getByText('look up', { exact: true }).locator('..');
   const example = await item.getByText(/The economy is looking up/).textContent();
   await item.getByRole('button', { name: 'Nghe cụm từ' }).click();
-  await expect(button(page, 'Dừng đọc')).toBeVisible();
-  expect(requests.at(-1).input).toBe('look up. ' + example.slice(1, -1));
+  await expectSpeech('look up. ' + example.slice(1, -1), 'en-GB', 0.8);
+  expect(requests).toEqual([]);
 });
 
 test('All twelve tenses explain questions, negatives, time clues and verb forms', async ({
