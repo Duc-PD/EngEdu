@@ -19,7 +19,7 @@ function assetUrl(name: keyof typeof files) {
     return new URL('/engedu-material/' + name, origin).href;
   return files[name];
 }
-function AnswerSheet({ id }: { id: string }) {
+export function AnswerSheet({ id }: { id: string }) {
   const storage = useUserStorage();
   const key = 'engedu:published:answers:' + id;
   const [answer, setAnswer] = useState('');
@@ -97,6 +97,8 @@ export function PublicationDocument({ item }: { item: Publication }) {
     );
   };
   const paper = item.paper ? assetUrl(item.paper) : item.pdf;
+  const audio = item.audio ? assetUrl(item.audio) : item.audioUrl;
+  const originalAudio = item.audio ? files[item.audio] : item.audioUrl;
   const embed = item.video ? 'https://www.youtube-nocookie.com/embed/' + item.video : paper;
   return (
     <View style={{ gap: 12 }}>
@@ -111,14 +113,7 @@ export function PublicationDocument({ item }: { item: Publication }) {
           {item.detail}
         </T>
       </View>
-      {item.audio && (
-        <ListeningPlayer
-          key={'audio-' + item.id}
-          text=""
-          exam={false}
-          sourceUri={assetUrl(item.audio)}
-        />
-      )}
+      {audio && <ListeningPlayer key={'audio-' + item.id} text="" exam={false} sourceUri={audio} />}
       {Platform.OS === 'web' &&
         embed &&
         React.createElement('iframe', {
@@ -147,8 +142,9 @@ export function PublicationDocument({ item }: { item: Publication }) {
             onPress={() => open('https://www.youtube.com/watch?v=' + item.video)}
           />
         )}
-        {item.audio && (
-          <Btn small label="Mở bản thu gốc" onPress={() => open(files[item.audio!])} />
+        {originalAudio && <Btn small label="Mở bản thu gốc" onPress={() => open(originalAudio)} />}
+        {item.answerKey && (
+          <Btn small label="Xem đáp án từ nguồn" onPress={() => open(item.answerKey!)} />
         )}
         {item.companion && (
           <Btn small label="Mở Resource Bank" onPress={() => open(item.companion!)} />

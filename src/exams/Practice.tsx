@@ -10,12 +10,25 @@ import { grade, practicePlan, type Grade } from './engine';
 import { draftPaper, fillPaper, newId, readyBlocks, savePaper, type Paper } from './papers';
 import { AnswerKey, PaperShelf } from './PaperShelf';
 import { Exercise, Result } from './Exercise';
-import Published, { PublicationDocument } from './Published';
+import Published, { AnswerSheet, PublicationDocument } from './Published';
+import { PastPaperShelf } from './PastPaperShelf';
+import type { ArchiveEntry } from '../data/pastPapers';
 import { publishedTasks } from '../data/publishedProductive';
 import { usePracticeDraft } from './usePracticeDraft';
 import { useUserStorage } from '../services/account';
 
-export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) {
+type PracticeSource = 'Bài luyện' | 'Kho đề các năm' | 'Đề đã công bố';
+export default function Practice({
+  exam,
+  skill,
+  archiveInitiallyOpen,
+  onArchiveChange,
+}: {
+  exam: Exam;
+  skill: Skill;
+  archiveInitiallyOpen: boolean;
+  onArchiveChange: (open: boolean) => void;
+}) {
   const storage = useUserStorage();
   const options = lessons[exam].filter((l) => l.skill === skill);
   const { language } = useSettings();
@@ -28,7 +41,10 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
   const [part, setPart] = useState(options[0].part),
     [page, setPage] = useState(0),
     [sampleOpen, setSampleOpen] = useState(false);
-  const [source, setSource] = useState<'Bài luyện' | 'Đề đã công bố'>('Bài luyện');
+  const [source, setSource] = useState<PracticeSource>(
+    archiveInitiallyOpen ? 'Kho đề các năm' : 'Bài luyện',
+  );
+  const [archive, setArchive] = useState<ArchiveEntry | null>(null);
   const [practiceAnswers, setPracticeAnswers] = useState<Record<string, string>>({}),
     [review, setReview] = useState(false),
     [g, setGrade] = useState<Grade | null>(null);
@@ -40,11 +56,19 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
     lock = useRef(false);
   const catalogue = skill === 'Speaking' || skill === 'Writing' ? publishedTasks[exam][skill] : [];
   const [publishedIndex, setPublishedIndex] = useState(0);
-  const publication = source === 'Đề đã công bố' ? catalogue[publishedIndex] : undefined;
+  const inArchive = source === 'Kho đề các năm';
+  const publication =
+    inArchive && archive && 'block' in archive.item
+      ? archive.item
+      : source === 'Đề đã công bố'
+        ? catalogue[publishedIndex]
+        : undefined;
   const objective = skill === 'Listening' || skill === 'Reading';
   const draftId =
     publication?.id ??
-    (objective ? undefined : 'practice:' + (paper?.code ?? [exam, skill, part].join(':')));
+    (objective || inArchive
+      ? undefined
+      : 'practice:' + (paper?.code ?? [exam, skill, part].join(':')));
   const saved = usePracticeDraft(draftId);
   const lesson = options.find((l) => l.part === part)!;
   const block = publication?.block ?? paper?.blocks[page] ?? lesson.sample;
@@ -233,12 +257,14 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
   return (
     <View style={{ gap: 13 }}>
       <Segments
-        items={['Bài luyện', 'Đề đã công bố'] as const}
+        items={['Bài luyện', 'Kho đề các năm', 'Đề đã công bố'] as const}
         value={source}
         onChange={(v) => {
           if (lock.current || recording || v === source) return;
           leavePaper();
+          setArchive(null);
           setSource(v);
+          onArchiveChange(v === 'Kho đề các năm');
         }}
       />
       {(source === 'Bài luyện' || (objective && exam === 'TOEIC')) && (
@@ -249,24 +275,48 @@ export default function Practice({ exam, skill }: { exam: Exam; skill: Skill }) 
             if (lock.current || recording || p === part) return;
             setPart(p);
             leavePaper();
+            setArchive(null);
           }}
         />
       )}
-      {source === 'Đề đã công bố' && (skill === 'Listening' || skill === 'Reading') ? (
+      {inArchive && (
+        <PastPaperShelf
+          key={part}
+          exam={exam}
+          skill={skill}
+          part={part}
+          selected={archive}
+          disabled={!!busy || !!recording}
+          select={(entry) => {
+            clearFeedback();
+            setArchive(entry);
+          }}
+        />
+      )}
+      {inArchive && !publication ? (
+        archive && (
+          <>
+            <PublicationDocument key={archive.item.id} item={archive.item} />
+            <AnswerSheet key={'sheet-' + archive.item.id} id={archive.item.id} />
+          </>
+        )
+      ) : source === 'Đề đã công bố' && (skill === 'Listening' || skill === 'Reading') ? (
         <Published key={exam + skill + part} exam={exam} skill={skill} part={part} />
       ) : (
         <>
           {publication ? (
             <>
-              <Segments
-                items={catalogue.map((item) => item.label)}
-                value={publication.label}
-                onChange={(label) => {
-                  if (lock.current || recording || label === publication.label) return;
-                  clearFeedback();
-                  setPublishedIndex(catalogue.findIndex((item) => item.label === label));
-                }}
-              />
+              {!inArchive && (
+                <Segments
+                  items={catalogue.map((item) => item.label)}
+                  value={publication.label}
+                  onChange={(label) => {
+                    if (lock.current || recording || label === publication.label) return;
+                    clearFeedback();
+                    setPublishedIndex(catalogue.findIndex((item) => item.label === label));
+                  }}
+                />
+              )}
               <PublicationDocument key={publication.id} item={publication} />
               {publication.needsContext && (
                 <View style={{ gap: 5 }}>

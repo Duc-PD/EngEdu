@@ -89,6 +89,7 @@ function Studio({
     TOEIC: 'Listening',
   });
   const [prefsReady, setPrefsReady] = useState(false);
+  const [browsingArchive, setBrowsingArchive] = useState(false);
   const [date, setDate] = useState(() => new Date());
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null),
     { width } = useWindowDimensions(),
@@ -210,7 +211,13 @@ function Studio({
                     }}
                   />
                   {skills[exam] !== 'Kiểm tra' && (
-                    <Practice key={exam + skills[exam]} exam={exam} skill={skills[exam] as Skill} />
+                    <Practice
+                      key={exam + skills[exam]}
+                      exam={exam}
+                      skill={skills[exam] as Skill}
+                      archiveInitiallyOpen={browsingArchive}
+                      onArchiveChange={setBrowsingArchive}
+                    />
                   )}
                 </View>
               )}

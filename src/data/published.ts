@@ -10,6 +10,8 @@ export type Publication = {
   source: string;
   paper?: Asset;
   audio?: Asset;
+  audioUrl?: string;
+  answerKey?: string;
   pdf?: string;
   video?: string;
   companion?: string;
@@ -17,7 +19,8 @@ export type Publication = {
 const catalogue = 'https://m.ielts.co.kr/guide/ielts_test_sample.php';
 const excerpt = 'https://assets.cambridge.org/97810094/54735/excerpt/9781009454735_excerpt.pdf';
 const cambridge = 'https://shop.cambridge.org/english/product/2700241558';
-const ybm = 'https://exam.toeic.co.kr/content/common/realQuestion.php?examCate=TOE';
+export const ybmReadingListening =
+  'https://exam.toeic.co.kr/content/common/realQuestion.php?examCate=TOE';
 function sample(
   id: string,
   title: string,
@@ -35,6 +38,26 @@ function sample(
     source: catalogue,
   };
 }
+export const cambridge19: Record<'Listening' | 'Reading', Publication> = {
+  Listening: {
+    id: 'cam19-l',
+    title: 'IELTS 19 Academic · Test 1',
+    credit: 'Cambridge · Đề đã xuất bản',
+    detail:
+      'Bản trích gồm 40 câu Listening. Bản thu tương ứng nằm trong Resource Bank dành cho người có sách.',
+    pdf: excerpt + '#page=1',
+    source: cambridge,
+    companion: 'https://www.cambridgeone.org/',
+  },
+  Reading: {
+    id: 'cam19-r',
+    title: 'How tennis rackets have changed',
+    detail: 'IELTS 19 Academic · Test 1 · Reading Passage 1 · Câu 1–13',
+    credit: 'Cambridge · Đề đã xuất bản',
+    pdf: excerpt + '#page=7',
+    source: cambridge,
+  },
+};
 const listening: Publication[] = [
   sample(
     'form',
@@ -57,26 +80,10 @@ const listening: Publication[] = [
     'choice-paper',
     'choice-audio',
   ),
-  {
-    id: 'cam19-l',
-    title: 'IELTS 19 Academic · Test 1',
-    credit: 'Cambridge · Đề đã xuất bản',
-    detail:
-      'Bản trích gồm 40 câu Listening. Bản thu tương ứng nằm trong Resource Bank dành cho người có sách.',
-    pdf: excerpt + '#page=1',
-    source: cambridge,
-    companion: 'https://www.cambridgeone.org/',
-  },
+  cambridge19.Listening,
 ];
 const reading: Publication[] = [
-  {
-    id: 'cam19-r',
-    title: 'How tennis rackets have changed',
-    detail: 'IELTS 19 Academic · Test 1 · Reading Passage 1 · Câu 1–13',
-    credit: 'Cambridge · Đề đã xuất bản',
-    pdf: excerpt + '#page=7',
-    source: cambridge,
-  },
+  cambridge19.Reading,
   sample('headings', 'Matching headings', 'Ghép từng đoạn với tiêu đề phù hợp.', 'headings-paper'),
   sample(
     'matching',
@@ -94,7 +101,7 @@ const clips = [
   ['k5abm8BDaSo', '2xRH9VfBGAw'],
   ['bUy6UydvsTs', 'FqeQsOpaYS8', 'ZR3RLb77UfA', 'aFIwOA6lsPY', 'uTfloXMCUK0', 'rNK8tX4_9Nc'],
 ];
-const parts = [
+export const toeicPartTitles = [
   'Photographs',
   'Question–response',
   'Conversations',
@@ -113,8 +120,8 @@ export function publications(
   return (clips[n - 1] || []).map((video, i) => ({
     id: video,
     video,
-    source: ybm,
-    title: 'Part ' + n + ' · ' + parts[n - 1] + ' · ' + (i + 1),
+    source: ybmReadingListening,
+    title: 'Part ' + n + ' · ' + toeicPartTitles[n - 1] + ' · ' + (i + 1),
     detail:
       n === 7
         ? i < 3

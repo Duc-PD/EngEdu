@@ -13,7 +13,7 @@ const etsPdf = 'https://www.ets.org/pdfs/toeic/toeic-speaking-writing-sample-tes
 const ybm = 'https://exam.toeic.co.kr/content/common/realQuestion.php?examCate=TOS';
 type Productive = 'Speaking' | 'Writing';
 
-function task(
+export function task(
   skill: Productive,
   part: string,
   title: string,
@@ -68,25 +68,84 @@ function etsTask(
     block,
   };
 }
-function released(skill: Productive, range: string, video: string, title: string): PublishedTask {
-  const part = 'Câu ' + range;
-  return {
-    id: video,
-    label: 'YBM · ' + part,
-    title,
-    video,
-    source: ybm,
-    needsContext: true,
-    credit: 'ETS / YBM · Câu hỏi đã thi · Nửa cuối 2025',
-    detail:
-      'Đợt công bố số 10. Chọn một câu trong video để ' +
-      (skill === 'Speaking' ? 'ghi âm.' : 'viết câu trả lời.'),
-    block: task(skill, part, title, 'TOEIC ' + skill + ' — ' + title + '.', [
-      skill === 'Speaking'
-        ? 'Record your response to the question you selected.'
-        : 'Write your response to the question you selected.',
-    ]),
-  };
+const questionTypes = {
+  Speaking: [
+    ['1–2', 'Read a text aloud'],
+    ['3–4', 'Describe a picture'],
+    ['5–7', 'Respond to questions'],
+    ['8–10', 'Respond using supplied information'],
+    ['11', 'Express an opinion'],
+  ],
+  Writing: [
+    ['1–5', 'Write a sentence about a picture'],
+    ['6–7', 'Respond to a written request'],
+    ['8', 'Write an opinion essay'],
+  ],
+} as const;
+
+type Release = {
+  year: number;
+  round: number;
+  Speaking: readonly [string, string, string, string, string];
+  Writing: readonly [string, string, string];
+};
+export const ybmReleases: Release[] = [
+  {
+    year: 2025,
+    round: 10,
+    Speaking: ['Fmredj5j8_Q', 'G6UnQ2tDmi4', 'vpouFT1sgus', 'BRgBpDkJAnc', 'kl0-ABvlKso'],
+    Writing: ['9AZstmDIa0g', 'Fam3S9tLOyc', 'YuRUFwFWKWA'],
+  },
+  {
+    year: 2024,
+    round: 9,
+    Speaking: ['AfG90U2fw1c', 'xrfSUI_uAZo', 'yVga70Vdfcs', 'DySoyv83AMg', 'hLrBIIgbDFI'],
+    Writing: ['ZpB7-El1Syw', '0CIeQNEKM0Q', 'pSVQ-9xePzs'],
+  },
+  {
+    year: 2023,
+    round: 8,
+    Speaking: ['sL0hyWKYYfo', 'SSjJFQTjzO4', '-bsuTgRwYe0', 'cleMyKMXoOs', '0ZHFyVdqznA'],
+    Writing: ['zn9fBwu7Xl8', 'G7vH37Jp9dw', 'pCdt21PYOgE'],
+  },
+  {
+    year: 2022,
+    round: 7,
+    Speaking: ['KuQLxKgpepU', 'cpdmZUkCGks', 'em_fLkRvZXA', 'AysDGcU7xwo', 'itTH5VWI2AE'],
+    Writing: ['XVefi8eyG2M', 'z4bo1GG_nmU', 'iFl6cpgDu1g'],
+  },
+  {
+    year: 2021,
+    round: 6,
+    Speaking: ['3-quFaS6iUk', 'uA9Ei56ijxw', '_Ev2vj2CAn4', 'RGWdZq8qM_8', 'KRZgK4MLkbo'],
+    Writing: ['B9jRsmo_ClY', 'nZHblw-iMPk', 'x2NJi7SbB4s'],
+  },
+];
+
+export function ybmTasks(release: Release, skill: Productive): PublishedTask[] {
+  return questionTypes[skill].map(([range, title], i) => {
+    const video = release[skill][i];
+    const part = 'Câu ' + range;
+    return {
+      id: video,
+      label: 'YBM · ' + part,
+      title,
+      video,
+      source: ybm,
+      needsContext: true,
+      credit: 'ETS / YBM · Câu hỏi đã thi · Nửa cuối ' + release.year,
+      detail:
+        'Đợt công bố số ' +
+        release.round +
+        '. Chọn một câu trong video để ' +
+        (skill === 'Speaking' ? 'ghi âm.' : 'viết câu trả lời.'),
+      block: task(skill, part, title, 'TOEIC ' + skill + ' — ' + title + '.', [
+        skill === 'Speaking'
+          ? 'Record your response to the question you selected.'
+          : 'Write your response to the question you selected.',
+      ]),
+    };
+  });
 }
 
 export const publishedTasks: Record<Exam, Record<Productive, PublishedTask[]>> = {
@@ -215,11 +274,7 @@ export const publishedTasks: Record<Exam, Record<Productive, PublishedTask[]>> =
           ['Would this job appeal to you? Explain why.'],
         ),
       ),
-      released('Speaking', '1–2', 'Fmredj5j8_Q', 'Read a text aloud'),
-      released('Speaking', '3–4', 'G6UnQ2tDmi4', 'Describe a picture'),
-      released('Speaking', '5–7', 'vpouFT1sgus', 'Respond to questions'),
-      released('Speaking', '8–10', 'BRgBpDkJAnc', 'Respond using supplied information'),
-      released('Speaking', '11', 'kl0-ABvlKso', 'Express an opinion'),
+      ...ybmTasks(ybmReleases[0], 'Speaking'),
     ],
     Writing: [
       etsTask(
@@ -248,9 +303,7 @@ export const publishedTasks: Record<Exam, Record<Productive, PublishedTask[]>> =
           ['Argue for the most effective way to find employment, using reasons or examples.'],
         ),
       ),
-      released('Writing', '1–5', '9AZstmDIa0g', 'Write a sentence about a picture'),
-      released('Writing', '6–7', 'Fam3S9tLOyc', 'Respond to a written request'),
-      released('Writing', '8', 'YuRUFwFWKWA', 'Write an opinion essay'),
+      ...ybmTasks(ybmReleases[0], 'Writing'),
     ],
   },
 };
